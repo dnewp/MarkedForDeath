@@ -1,0 +1,85 @@
+# Builds the Marked For Death zip on every v* tag, attaches it to a GitHub release and
+# uploads it to CurseForge. Run by hand (Actions > Release > Run workflow) it only builds
+# and keeps the zip as a workflow artifact: no release, no upload.
+#
+# One-time setup in this repo's Settings > Secrets and variables > Actions:
+#   secret   CF_API_TOKEN      a CurseForge API token
+#   variable CF_PROJECT_ID     the project's numeric id from its CurseForge page
+#   variable CF_GAME_VERSIONS  optional: replaces build/game-versions.txt, e.g. "1.60.1,1.60.2"
+# Without the token or the project id the run still builds and releases on GitHub, and
+# skips the CurseForge upload with a notice.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the zip
+        id: build
+        env:
+          IS_TAG: ${{ github.ref_type == 'tag' }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$IS_TAG" = "true" ]; then
+            python3 build/package.py --out dist --tag "$TAG" --changelog-out dist/changelog.md
+          else
+            python3 build/package.py --out dist --changelog-out dist/changelog.md
+          fi
+
+      - name: Keep the zip as a workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MarkedForDeath-${{ steps.build.outputs.version }}
+          path: ${{ steps.build.outputs.zip }}
+          if-no-files-found: error
+
+      - name: Create the GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.build.outputs.version }}
+          ZIP: ${{ steps.build.outputs.zip }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $TAG exists; replacing its zip."
+            gh release upload "$TAG" "$ZIP" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "$ZIP" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "Marked For Death $VERSION" --notes-file dist/changelog.md
+          fi
+
+      - name: Upload to CurseForge
+        if: github.ref_type == 'tag'
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_PROJECT_ID: ${{ vars.CF_PROJECT_ID }}
+          CF_GAME_VERSIONS: ${{ vars.CF_GAME_VERSIONS }}
+          VERSION: ${{ steps.build.outputs.version }}
+          ZIP: ${{ steps.build.outputs.zip }}
+        run: |
+          if [ -z "$CF_API_TOKEN" ] || [ -z "$CF_PROJECT_ID" ]; then
+            echo "::notice title=CurseForge upload skipped::Set the CF_API_TOKEN secret and the CF_PROJECT_ID variable to upload. The zip is on the GitHub release and in this run's artifacts."
+            exit 0
+          fi
+          python3 build/curseforge_upload.py --zip "$ZIP" --version "$VERSION" --changelog dist/changelog.md

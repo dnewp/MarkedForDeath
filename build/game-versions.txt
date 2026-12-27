@@ -1,0 +1,4 @@
+# CurseForge game versions to tag each upload with, by name, one per line or comma
+# separated. They are looked up under the WoW Forever game version type at upload time.
+# The repo variable CF_GAME_VERSIONS, when set, replaces this list (same format).
+1.60.1

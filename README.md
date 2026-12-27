@@ -15,6 +15,9 @@ built on, is packed inside it.
 - `ICKit/`: the shared library. The release copies its libraries into
   `MarkedForDeath/Libs/ICKit`, so players install only Marked For Death. A separate ICKit,
   if installed, loads first and the packed copy steps aside.
+- `build/`: builds the release zip (`python3 build/package.py`) and uploads it to CurseForge.
+  A `v<version>` tag runs `.github/workflows/release.yml`, which does both and attaches the
+  zip to a GitHub release. `CHANGELOG.md` holds each release's notes.
 
 Type `/mfd` in game for the commands and `/mfd selftest` to check the install.
 
