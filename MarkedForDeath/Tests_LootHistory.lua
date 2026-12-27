@@ -1,0 +1,129 @@
+local addonName, ns = ...
+
+--[[
+Tests_LootHistory: cases for loot history (LootHistory.lua) and its mfd-loot-history v1 export.
+]]
+
+local T = ns.Tests
+local LootHistory = ns.LootHistory
+local JSON = LibStub("LibICJSON-1.0")
+
+local ML = { name = "Aemon Dezeron", guid = "Player-1-ML" }
+
+local function A(at, itemId, extra)
+    local a = { at = at, itemId = itemId, instanceId = 2981, instanceName = "Hyjal Summit", difficulty = 9,
+        boss = { name = "The Wild King", encounterId = 3349 }, how = "roll",
+        winner = { name = "Arlyn Stone", guid = "Player-1-A", class = "WARRIOR" },
+        roll = { type = "BIS", value = 87 }, lootMaster = ML }
+    for k, v in pairs(extra or {}) do a[k] = v end
+    return a
+end
+
+T.Case("LootHistory.Award: nights by the 12-hour rule, ids never repeat", function()
+    local h = { nights = {} }
+    local a1 = LootHistory.Award(h, A(1000, 50))
+    local a2 = LootHistory.Award(h, A(1000, 50))
+    T.True(a1.id ~= a2.id, "the same item twice in one second gets two ids")
+    T.Eq(a1.id, "Player-1-ML-1000-50-1", "the agreed id shape")
+    LootHistory.Award(h, A(1000 + 11 * 3600, 51))
+    T.Eq(#h.nights, 1, "11 hours later is the same night")
+    LootHistory.Award(h, A(1000 + 11 * 3600 + 13 * 3600, 52))
+    T.Eq(#h.nights, 2, "13 hours after the last award is a new night")
+    LootHistory.Award(h, A(1001, 53, { instanceId = 3052, instanceName = "Barrow Deeps" }))
+    T.Eq(#h.nights, 3, "another instance is its own night")
+end)
+
+T.Case("LootHistory.Drop: one drop per item and boss per kill", function()
+    local h = { nights = {} }
+    local d = { at = 500, itemId = 70, instanceId = 249, instanceName = "Onyxia's Lair", difficulty = 9,
+        boss = { name = "Onyxia", encounterId = 1084 }, via = "window", lootMaster = ML }
+    T.True(LootHistory.Drop(h, d) ~= nil, "first sighting kept")
+    d.at, d.via = 560, "chat"
+    T.Eq(LootHistory.Drop(h, d), nil, "the same drop seen again a minute later is not a second drop")
+    d.at = 500 + 3 * 3600
+    T.True(LootHistory.Drop(h, d) ~= nil, "a later kill's drop is new")
+    T.Eq(#h.nights[1].drops, 2, "two drops")
+end)
+
+T.Case("LootHistory: per player, and since a time", function()
+    local h = { nights = {} }
+    LootHistory.Award(h, A(1000, 1))
+    LootHistory.Award(h, A(2000, 2))
+    LootHistory.Award(h, A(2000, 3, { winner = { name = "Bo", guid = "Player-1-B", class = "MAGE" } }))
+    T.Eq(#LootHistory.ForPlayer(h, "Player-1-A"), 2, "two for Arlyn")
+    T.Eq(LootHistory.Since(h, "Player-1-A", 1500), 1, "one since 1500")
+    T.Eq(LootHistory.Since(h, "Player-1-B", 0), 1, "one for Bo")
+end)
+
+T.Case("UILoot.HistoryRows: newest first, the filter matches item, winner, raid or date", function()
+    local h = { nights = {} }
+    LootHistory.Award(h, A(1000, 50))
+    LootHistory.Award(h, A(1100, 51, { how = "lockbox", roll = nil, lockbox = { roll = 3, of = 25 },
+        winner = { name = "Bo Rider", guid = "Player-1-B", class = "MAGE" } }))
+    LootHistory.Award(h, A(1200, 52, { how = "council", roll = nil, council = { answer = "MS", votes = 1 } }))
+    local items = { [50] = { n = "Gleaming Axe" }, [51] = { n = "Lockbox" } }
+    local rows = ns.UILoot.HistoryRows(h, items, "", function(at) return "d" .. at end)
+    T.Eq(#rows, 3, "every award")
+    T.Eq(rows[1].itemId, 52, "newest first")
+    T.Eq(rows[1].how, "council (MS, 1 vote)", "council detail")
+    T.Eq(rows[2].how, "lockbox 3 of 25", "lockbox detail")
+    T.Eq(rows[3].how, "BIS 87", "roll detail")
+    T.Eq(#ns.UILoot.HistoryRows(h, items, "gleaming"), 1, "by item name, any case")
+    T.Eq(select(2, ns.UILoot.HistoryRows(h, items, "gleaming")), 2, "and says how many it left out")
+    local aged = ns.UILoot.HistoryRows(h, items, "", function(at) return "d" .. at end, function() return "1 hour ago" end)
+    T.Eq(aged[1].when, "1 hour ago", "When is the age")
+    T.Eq(aged[1].exact, "d1200", "the exact time rides along")
+    T.Eq(#ns.UILoot.HistoryRows(h, items, "d1100", function(at) return "d" .. at end, function() return "x" end), 1,
+        "a date search still finds the exact time")
+    T.Eq(#ns.UILoot.HistoryRows(h, items, " bo rider "), 1, "by winner, spaces trimmed")
+    T.Eq(#ns.UILoot.HistoryRows(h, items, "hyjal"), 3, "by raid")
+    T.Eq(#ns.UILoot.HistoryRows(h, items, "d1100", function(at) return "d" .. at end), 1, "by date text")
+    T.Eq(#ns.UILoot.HistoryRows(nil, items, ""), 0, "no history yet")
+end)
+
+T.Case("LootHistory.Export: the agreed mfd-loot-history v1 fields", function()
+    local h = { nights = {} }
+    LootHistory.Award(h, A(1000, 50))
+    LootHistory.Award(h, A(1100, 51, { how = "lockbox", lockbox = { roll = 3, of = 25 } }))
+    LootHistory.Drop(h, { at = 990, itemId = 50, instanceId = 2981, instanceName = "Hyjal Summit", difficulty = 9,
+        boss = { name = "The Wild King", encounterId = 3349 }, via = "window", lootMaster = ML })
+    local doc = JSON.Decode(LootHistory.Export(h, ML))
+    T.Eq(doc.format, "mfd-loot-history", "format")
+    T.Eq(doc.version, 1, "version")
+    T.Eq(doc.source, "addon", "source")
+    T.Eq(doc.lootMaster.guid, "Player-1-ML", "looter with guid")
+    local n = doc.nights[1]
+    T.Eq(#doc.nights, 1, "a drop just before the first award is the same night")
+    T.Eq(n.night, 990, "night is the earliest time in it")
+    T.Eq(n.instanceId, 2981, "instance")
+    T.Eq(n.difficulty, 9, "difficulty")
+    T.Eq(#n.awards, 2, "two awards")
+    local a = n.awards[1]
+    T.Eq(a.winner.guid, "Player-1-A", "winner guid")
+    T.Eq(a.roll.type, "BIS", "roll type")
+    T.Eq(a.boss.encounterId, 3349, "boss")
+    T.Eq(n.awards[2].lockbox.of, 25, "lockbox detail")
+    T.Eq(n.drops[1].via, "window", "drops")
+    T.True(type(n.drops[1].id) == "string", "drop id")
+end)
+
+T.Case("UILoot.HowText: the prio place rides along when the award has one", function()
+    local c = { how = "council", council = { answer = "BIS", votes = 2 } }
+    T.Eq(ns.UILoot.HowText(c), "council (BIS, 2 votes)", "no prio, no suffix")
+    c.prio = { place = 1 }
+    T.Eq(ns.UILoot.HowText(c), "council (BIS, 2 votes, prio 1)", "council with prio")
+    c.prio = { place = 4 }
+    T.Eq(ns.UILoot.HowText(c), "council (BIS, 2 votes, prio 4+)", "the fourth place and below")
+    T.Eq(ns.UILoot.HowText({ how = "direct", prio = { place = 2 } }), "given (prio 2)", "given with prio")
+end)
+
+T.Case("LootHistory.Award keeps prio and voters; the export carries them", function()
+    local h = { nights = {} }
+    LootHistory.Award(h, { at = 1, itemId = 5, instanceId = 1, difficulty = 1, winner = { name = "Bo", guid = "g" },
+        how = "council", council = { answer = "BIS", votes = 2, voters = { "a", "b" } },
+        prio = { place = 1, teamId = 3, phase = 12 }, lootMaster = { name = "L", guid = "lg" } })
+    local doc = LibStub("LibICJSON-1.0").Decode(LootHistory.Export(h, { name = "L", guid = "lg" }))
+    local a = doc.nights[1].awards[1]
+    T.Eq(a.prio.place, 1, "prio exported")
+    T.Eq(#a.council.voters, 2, "voters exported")
+end)

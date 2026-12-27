@@ -1,0 +1,33 @@
+## Interface: 16001
+## Title: ICKit
+## Notes: Shared libraries for WoW Forever addons, added one layer at a time.
+## Author: Dezedin
+## Version: 0.16.1
+## IconTexture: Interface\Icons\INV_Misc_Gear_01
+## Group: ICKit
+## SavedVariables: ICKitDB
+## SavedVariablesPerCharacter: ICKitCharDB
+## X-Category: Library
+
+# embed begin: what release.ps1 copies into an addon that carries the kit
+LibStub\LibStub.lua
+Kit.lua
+LibICUtil-1.0\LibICUtil-1.0.lua
+LibICTest-1.0\LibICTest-1.0.lua
+LibICJSON-1.0\LibICJSON-1.0.lua
+LibICEnv-1.0\LibICEnv-1.0.lua
+LibICRestrict-1.0\LibICRestrict-1.0.lua
+LibICName-1.0\LibICName-1.0.lua
+LibICGroup-1.0\LibICGroup-1.0.lua
+LibICChat-1.0\LibICChat-1.0.lua
+LibICComm-1.0\LibICComm-1.0.lua
+LibICStore-1.0\LibICStore-1.0.lua
+LibICConsole-1.0\LibICConsole-1.0.lua
+LibICTheme-1.0\LibICTheme-1.0.lua
+LibICWidgets-1.0\LibICWidgets-1.0.lua
+LibICSecure-1.0\LibICSecure-1.0.lua
+# embed end
+Core.lua
+Probe.lua
+Gallery.lua
+Tests.lua

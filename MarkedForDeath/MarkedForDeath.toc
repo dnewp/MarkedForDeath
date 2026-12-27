@@ -1,0 +1,93 @@
+## Interface: 16001
+## Title: Marked For Death
+## Notes: Raid crowd control and kill order the same every night: icons belong to seats, mob rules name a job. /mfd lists commands.
+## Author: Dezedin
+## Version: 0.7.8
+## IconTexture: Interface\TargetingFrame\UI-RaidTargetingIcon_8
+## Group: ICKit
+## SavedVariables: MarkedForDeathDB
+## SavedVariablesPerCharacter: MarkedForDeathCharDB
+## Dependencies: ICKit
+## OptionalDeps: MarkedForDeath_Inbox
+
+Schema.lua
+Core.lua
+Data_CC.lua
+Data_Auras.lua
+Data_Instances.lua
+Data_Mobs.lua
+Data_Loot.lua
+Log.lua
+Seats.lua
+Rules.lua
+Roster.lua
+Loot.lua
+LootRolls.lua
+LootHistory.lua
+Wishlist.lua
+GuildData.lua
+LootCard.lua
+LootCouncil.lua
+LootMaster.lua
+Invite.lua
+Attendance.lua
+Inbox.lua
+Officers.lua
+Link.lua
+Export.lua
+RosterApply.lua
+Allocator.lua
+MarkPlan.lua
+Debug.lua
+Deaths.lua
+Announce.lua
+RaidCheckModel.lua
+Conflicts.lua
+Capture.lua
+Lead.lua
+Sense.lua
+MarkButtons.lua
+DeathWatch.lua
+RaidCheck.lua
+Comms.lua
+CombatLog.lua
+CaptureWatch.lua
+Stats.lua
+RaidStats.lua
+Inspect.lua
+RuleAdopt.lua
+ChatCue.lua
+UI_Main.lua
+UI_Roles.lua
+UI_Rules.lua
+UI_Assignments.lua
+UI_Settings.lua
+UI_RaidCheck.lua
+UI_Deaths.lua
+UI_Roster.lua
+UI_Loot.lua
+UI_LootPopup.lua
+UI_LootMaster.lua
+UI_LootCard.lua
+UI_Bar.lua
+Launcher.lua
+Tests_Model.lua
+Tests_Marking.lua
+Tests_RaidCheck.lua
+Tests_Deaths.lua
+Tests_Capture.lua
+Tests_Comms.lua
+Tests_UI.lua
+Tests_Ops.lua
+Tests_Roster.lua
+Tests_Loot.lua
+Tests_LootRolls.lua
+Tests_LootHistory.lua
+Tests_LootCouncil.lua
+Tests_LootMaster.lua
+Tests_Companion.lua
+Tests_Wishlist.lua
+Tests_LootCard.lua
+Tests_Stats.lua
+Tests_RaidStats.lua
+Tests.lua
