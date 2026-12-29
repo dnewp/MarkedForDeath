@@ -28,6 +28,7 @@ local LootRolls = ns.LootRolls
 
 LootRolls.TYPE_BY_MAX = { [100] = "BIS", [99] = "MS", [98] = "OS" }
 LootRolls.RANK = { BIS = 3, MS = 2, OS = 1 }
+LootRolls.GRACE = 1     -- seconds past the close a roll still counts: a line made in time can land late
 
 local Name = LibStub("LibICName-1.0")
 
@@ -62,7 +63,7 @@ end
 function LootRolls.Add(session, roll, member, canUse, now)
     if type(roll) ~= "table" or type(roll.who) ~= "string" then return false, "not a roll" end
     if not Key(roll.who) then return false, "not a roll" end
-    if now > session.closes then return false, "late" end
+    if now > session.closes + LootRolls.GRACE then return false, "late" end
     if not member then return false, "not in raid" end
     local kind = roll.min == 1 and LootRolls.TYPE_BY_MAX[roll.max] or nil
     local entry = { who = roll.who, roll = roll.roll, type = kind, class = member.class, guid = member.guid,

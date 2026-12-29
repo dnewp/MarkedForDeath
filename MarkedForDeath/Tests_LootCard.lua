@@ -388,3 +388,15 @@ T.Case("LootMaster.AwardWhy: a winner off the list or unknown leaves no prio and
     T.Eq(why.prio, nil, "no guid match")
     T.Eq(next(store), nil, "nothing crossed")
 end)
+
+T.Case("LootCard.Uncross: takes the winner off the cross-off, nobody else", function()
+    local store = {}
+    LootCard.Cross(store, 12, 3, 30000, "G-cy", 500)
+    LootCard.Cross(store, 12, 3, 30000, "G-bo", 510)
+    T.Eq(LootCard.Uncross(store, 12, 3, 30000, "G-cy"), true, "removed")
+    T.Eq(LootCard.Crossed(store, 12, 3, 30000)["G-cy"], nil, "cy is back on the prio")
+    T.Eq(LootCard.Crossed(store, 12, 3, 30000)["G-bo"], 510, "bo stays crossed")
+    T.Eq(LootCard.Uncross(store, 12, 3, 30000, "G-cy"), false, "twice is a no-op")
+    T.Eq(LootCard.Uncross(nil, 12, 3, 30000, "G-cy"), false, "no store")
+    T.Eq(LootCard.Uncross(store, 99, 3, 30000, "G-bo"), false, "other phase untouched")
+end)

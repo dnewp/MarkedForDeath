@@ -102,31 +102,47 @@ T.Case("Roster.SizeFor: instance size to roster size", function()
 end)
 
 T.Case("Roster.Diff: every step, in order", function()
-    local r = R({ lootMaster = "Loot Er", assists = { "Ass Ist" }, tanks = { "Tan K" } })
+    local r = R({ lootMaster = Roster.LEADER, assists = { "Ass Ist" }, tanks = { "Tan K" } })
     r.groups[2] = { "Mov Er" }
     local raid = {
-        members = { M(1, "Ass Ist", 1), M(2, "Tan K", 1), M(3, "Loot Er", 1), M(4, "Mov Er", 1) },
+        members = { M(1, "Ass Ist", 1), M(2, "Tan K", 1), M(3, "Lead Er", 1, { rank = 2 }), M(4, "Mov Er", 1) },
         lootMethod = "group", threshold = 2,
     }
     local steps = Roster.Diff(r, raid, { groups = true })
     T.Eq(Kinds(steps), "assist,tank,loot,threshold,move", "assist, tank, loot, threshold, groups")
 end)
 
-T.Case("Roster.Diff: master loot to the named player, or a wait", function()
-    local r = R({ lootMaster = "loot er" })
-    local raid = { members = { M(1, "Loot Er", 1) }, lootMethod = "group", threshold = 3 }
-    local steps = Roster.Diff(r, raid, {})
-    T.Eq(steps[1].kind, "loot", "a loot step")
-    T.Eq(steps[1].name, "Loot Er", "with the raid's spelling")
+T.Case("Roster.Diff: master loot always goes to the raid leader", function()
+    local raid = { members = { M(1, "Loot Er", 1), M(2, "Lead Er", 1, { rank = 2 }) }, lootMethod = "group", threshold = 3 }
+    local steps, notes = Roster.Diff(R({ lootMaster = Roster.LEADER }), raid, {})
+    T.Eq(Kinds(steps), "loot", "one loot step")
+    T.Eq(steps[1].name, "Lead Er", "the leader")
+    T.Eq(steps[1].index, 2, "by raid index")
     T.Eq(steps[1].method, "master", "master loot")
+    T.Eq(#notes, 0, "nothing to say")
 
-    local _, notes = Roster.Diff(r, { members = {}, lootMethod = "group", threshold = 3 }, {})
-    T.True(Has(notes, "waiting for loot er to join before setting master loot"), "absent looter waits")
+    steps, notes = Roster.Diff(R({ lootMaster = "loot er" }), raid, {})
+    T.Eq(steps[1].name, "Lead Er", "an older roster's name is not tried: the game refuses it")
+    T.Eq(#notes, 1, "and it says so")
+    T.True(notes[1]:find("only lets the raid leader", 1, true) ~= nil, "in plain words")
+    T.True(notes[1]:find("pass them raid lead", 1, true) ~= nil, "with the way round it")
+    T.Eq(select(2, Roster.Diff(R({ lootMaster = "Lead-Er" }), raid, {}))[1], nil, "the name is the leader: no note")
 
-    raid.lootMethod, raid.looterIndex = "master", 1
-    T.Eq(#Roster.Diff(r, raid, {}), 0, "already right")
-    raid.looterIndex = 2
-    T.Eq(Roster.Diff(r, raid, {})[1].kind, "loot", "master loot to someone else")
+    raid.lootMethod, raid.looterIndex = "master", 2
+    T.Eq(#Roster.Diff(R({ lootMaster = Roster.LEADER }), raid, {}), 0, "already right")
+    raid.looterIndex = 1
+    T.Eq(Roster.Diff(R({ lootMaster = Roster.LEADER }), raid, {})[1].name, "Lead Er", "lead moved: master loot follows")
+    T.Eq(#Roster.Diff(R(), raid, {}), 0, "master loot off: the loot method is left alone")
+    raid.members[2].rank = 0
+    T.Eq(#Roster.Diff(R({ lootMaster = Roster.LEADER }), raid, {}), 0, "no leader read: nothing tried")
+end)
+
+T.Case("RosterApply.WithoutLoot: a fight in the raid holds only the loot method", function()
+    local out, waiting = ns.RosterApply.WithoutLoot({ { kind = "assist" }, { kind = "loot" }, { kind = "move" } }, false)
+    T.Eq(Kinds(out), "assist,move", "the rest goes on")
+    T.Eq(waiting, true, "and it looks again")
+    out, waiting = ns.RosterApply.WithoutLoot({ { kind = "move" } }, false)
+    T.Eq(waiting, false, "no loot step: nothing waits")
 end)
 
 T.Case("Roster.Diff: threshold", function()
@@ -197,7 +213,7 @@ T.Case("Roster.Snapshot: the live raid becomes a roster", function()
     T.Eq(r.assists[1], "Ass Ist", "assist (the leader is not listed)")
     T.Eq(#r.assists, 1, "one assist")
     T.Eq(r.tanks[1], "Tan K", "tank")
-    T.Eq(r.lootMaster, "Loot Er", "looter")
+    T.Eq(r.lootMaster, Roster.LEADER, "master loot is on: it goes to whoever leads, not to a name")
     T.Eq(r.lootThreshold, "epic", "threshold 4 is epic")
     T.True(Roster.Check(r) ~= nil, "a snapshot passes Check")
 end)
@@ -691,6 +707,7 @@ end)
 
 local RosterApply = ns.RosterApply
 local LOOT = { kind = "loot", index = 3, name = "Arlyn Stone", method = "master" }
+local LOOT_WORDS = "set master loot to the raid leader, Arlyn Stone"
 
 T.Case("RosterApply tracker: three tries, then refused once", function()
     local t = RosterApply.NewTracker()
@@ -701,7 +718,7 @@ T.Case("RosterApply tracker: three tries, then refused once", function()
     T.Eq((t:Next({ LOOT }, 6)), LOOT, "third try at 6 s")
     step, report = t:Next({ LOOT }, 9)
     T.Eq(step, nil, "no fourth try")
-    T.Eq(report, "couldn't make Arlyn Stone master looter: the client didn't do it after 3 tries.", "said once")
+    T.Eq(report, "couldn't " .. LOOT_WORDS .. ": the client didn't do it after 3 tries.", "said once")
     step, report = t:Next({ LOOT }, 12)
     T.Eq(step, nil, "still skipped")
     T.Eq(report, nil, "not said again")
@@ -728,11 +745,11 @@ T.Case("RosterApply tracker: done steps and reset", function()
     t:Reset()
     T.Eq((t:Next({ LOOT }, 21)), LOOT, "back after a reset")
     local line = t:Refuse(LOOT, "the client refused it")
-    T.Eq(line, "couldn't make Arlyn Stone master looter: the client refused it.", "a thrown call is one line")
+    T.Eq(line, "couldn't " .. LOOT_WORDS .. ": the client refused it.", "a thrown call is one line")
 end)
 
 T.Case("RosterApply.Describe: plain words for each step", function()
-    T.Eq(RosterApply.Describe(LOOT), "make Arlyn Stone master looter", "loot")
+    T.Eq(RosterApply.Describe(LOOT), LOOT_WORDS, "loot")
     T.Eq(RosterApply.Describe({ kind = "move", name = "Brok", group = 4 }), "move Brok to group 4", "move")
     T.Eq(RosterApply.Describe({ kind = "threshold", value = 3 }), "set the loot threshold to rare (blue)", "threshold")
     T.Eq(RosterApply.Describe({ kind = "assist", name = "A" }), "promote A to assistant", "assist")

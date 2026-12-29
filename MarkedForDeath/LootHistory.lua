@@ -15,6 +15,10 @@ call, ever. Saved in db.lootHistory; exported as "mfd-loot-history" v1 for Logs 
         d = { at, itemId, instanceId, instanceName, difficulty, boss, via = "window"|"chat", lootMaster }
     LootHistory.ForPlayer(history, guid)  -> { award, ... } oldest first
     LootHistory.Since(history, guid, at)  -> how many awards that player had since `at`
+    LootHistory.Find(history, id)         -> the stored award with that id, or nil
+    LootHistory.MarkUndone(entry, at)     -> true once; sets entry.undone = at. The row is never
+        deleted (history is an audit trail); ForPlayer and Since skip undone awards, the export
+        carries `undone` (additive: absent on a live award).
     LootHistory.ExportDoc(history, lootMaster) -> the "mfd-loot-history" v1 document, fresh tables only
     LootHistory.Export(history, lootMaster) -> JSON.Encode(ExportDoc(history, lootMaster))
 
@@ -97,7 +101,7 @@ function LootHistory.ForPlayer(history, guid)
     local out = {}
     for _, n in ipairs(history.nights or {}) do
         for _, a in ipairs(n.awards) do
-            if a.winner and a.winner.guid == guid then out[#out + 1] = a end
+            if a.winner and a.winner.guid == guid and not a.undone then out[#out + 1] = a end
         end
     end
     table.sort(out, function(x, y) return x.at < y.at end)
@@ -110,6 +114,22 @@ function LootHistory.Since(history, guid, at)
         if a.at >= at then count = count + 1 end
     end
     return count
+end
+
+function LootHistory.Find(history, id)
+    if id == nil then return nil end
+    for _, n in ipairs(type(history) == "table" and history.nights or {}) do
+        for _, a in ipairs(n.awards) do
+            if a.id == id then return a end
+        end
+    end
+    return nil
+end
+
+function LootHistory.MarkUndone(entry, at)
+    if type(entry) ~= "table" or entry.undone then return false end
+    entry.undone = at
+    return true
 end
 
 local function Copy(v)

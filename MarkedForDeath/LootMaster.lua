@@ -15,6 +15,7 @@ What travels, on its own LibICComm prefix (Comms.lua's rule traffic never waits 
     lr  roll start   { s, i, sec, only? }   session id, item id, seconds, tied names on a reroll
     lx  roll end     { s }
     lw  award        { s, i, w, how }       winner's name; "roll" | "council" | "lockbox" | ...
+    lu  undo         { s, i }               the looter took an award back (a misclick); looter only
     cs  council      { s, items, sec, c }   item ids, seconds, the council's names
     ca  answer       { s, i, a, n, e }      BIS | MS | OS | Pass, a note, the equipped item id
     cv  vote         { s, i, c }            the candidate's name
@@ -27,8 +28,8 @@ GetInventoryItemLink, addon messages in a party, and GetLootMethod's answer (2 i
 loot). Report 41 (the same day, standing together, master loot on the player): GiveMasterLoot
 hands an item over (LOOT_SLOT_CLEARED fires, then "<name> receives loot"), and
 PickupContainerItem then ClickTradeButton(1) places it in a trade. Both are still checked a
-moment later; a failed check sends the item to the trade queue, or tells the looter to drag
-it in. NOT yet seen: trading a soulbound raid drop inside its two-hour window, so a bound
+moment later; a failed check sends the item to the trade queue with the client's reason, or
+tells the looter to drag it in. The game lets only the raid leader be master looter. NOT yet seen: trading a soulbound raid drop inside its two-hour window, so a bound
 item is read from its bag tooltip first (LootMaster.BindState), refused when it can no
 longer be traded, and the trade's failure is reported, never assumed. MFD never accepts a
 trade.
@@ -46,6 +47,8 @@ Public (driver):
     LootMaster.Award(key, name, how) gives the item (loot window, else the trade queue)
     LootMaster.Lockbox(key)          public RandomRoll(1, N); the result picks the member
     LootMaster.ToEnchanter(key)
+    LootMaster.Undo(key)             takes an award back: history row marked undone (never deleted),
+                                     prio cross-off and trade queue entry dropped, item open again
     LootMaster.Remove(key)
     LootMaster.Rows(key)             roll rows or council rows for the item
     LootMaster.Members()             { { name, guid, class, group, index, unit } } in raid order
@@ -73,7 +76,11 @@ LootMaster.COUNCIL_MIN, LootMaster.COUNCIL_MAX, LootMaster.COUNCIL_DEFAULT = 10,
 LootMaster.MAX_ITEMS = 8           -- items in one council session (the popup shows them all)
 LootMaster.MAX_TEXT = 48           -- bytes in a name, a session id or a note
 LootMaster.GIVE_CHECK = 2          -- seconds before checking a GiveMasterLoot took
-LootMaster.PLACE_CHECK = 1         -- seconds before checking ClickTradeButton placed the item
+LootMaster.GIVE_RECHECK = 3        -- seconds more when it neither went nor was refused
+LootMaster.TRADE_SLOTS = 6         -- items one trade carries
+LootMaster.PLACE_GAP = 0.3         -- seconds between two items put into a trade
+LootMaster.PLACE_CHECK = 1         -- seconds before checking the trade holds what was put in
+LootMaster.CLOSE_CHECK = 0.5       -- seconds after a trade closes before counting the bags
 LootMaster.TRADE_WAIT = 10         -- seconds a trade we asked for may take to open
 LootMaster.KILL_WINDOW = 300       -- seconds after a kill a loot window counts as that boss's
 LootMaster.MIN_QUALITY = 2         -- uncommon and up are recorded as drops
@@ -159,6 +166,51 @@ function LootMaster.CandidateIndex(list, name)
     end
     if count == 1 then return found end
     return nil
+end
+
+-- What to do with a won item given the loot window's candidate list (holes allowed):
+-- give it (the winner's index), refuse (the list exists and the winner is not on it, so
+-- nothing is recorded), or trade (no list to judge by: loot it and trade later).
+function LootMaster.GivePlan(candidates, name)
+    local any = false
+    for i = 1, 40 do
+        if type((candidates or {})[i]) == "string" then any = true; break end
+    end
+    if not any then return { action = "trade" } end
+    local index = LootMaster.CandidateIndex(candidates, name)
+    if index then return { action = "give", index = index } end
+    return { action = "refuse", why = tostring(name) .. " is not on the loot window's list (offline or out of range)" }
+end
+
+-- The slot an item is in now: its remembered slot if the link is still there, else the
+-- first slot holding that link, else nil (someone took it). links is slot -> link.
+function LootMaster.SlotOf(links, slot, link)
+    if type(link) ~= "string" or type(links) ~= "table" then return nil end
+    if slot and links[slot] == link then return slot end
+    for i = 1, 100 do
+        if links[i] == link then return i end
+    end
+    return nil
+end
+
+-- Whether a trade's partner is the player the entry was awarded to: the same LibICName key, or
+-- a bare first name that exactly one member holds and that member is the entry's. A first
+-- name two members share says nothing, so it never matches.
+function LootMaster.TradeMatches(entry, partner, members)
+    if type(entry) ~= "table" or type(partner) ~= "string" then return false end
+    local want, got = LootMaster.NameKey(entry.to), LootMaster.NameKey(partner)
+    if not (want and got) then return false end
+    if want == got then return true end
+    if got:find(" ", 1, true) then return false end
+    local held, mine = 0, false
+    for _, m in ipairs(members or {}) do
+        local mk = LootMaster.NameKey(m.name)
+        if mk and Name.First(m.name) == got then
+            held = held + 1
+            mine = mk == want
+        end
+    end
+    return held == 1 and mine
 end
 
 -- The member a name means: full name first, then the name without a realm.
@@ -268,6 +320,15 @@ function LootMaster.Admit(members, method, me, from)
     end
     if #(members or {}) <= 1 or LootMaster.FindMember(members, from) then return "unknown" end
     return "no"
+end
+
+local GROUP_CHANNEL = { RAID = true, PARTY = true, INSTANCE_CHAT = true }
+
+-- Whether a loot message of this kind on this channel is acted on: the group channels only.
+-- A whisper or a guild message with our prefix could be sent by anyone, and to a solo
+-- client the looter cannot be told, so it would pass Admit as "unknown".
+function LootMaster.Accept(kind, channel)
+    return GROUP_CHANNEL[channel] == true
 end
 
 -- Is `from` (the sender's name, as LibICComm gives it) the group's looter? The sender is
@@ -397,6 +458,13 @@ function LootMaster.CheckAnswer(m)
     return { s = s, i = i, a = m.a, n = note, e = e }
 end
 
+function LootMaster.CheckUndo(m)
+    if type(m) ~= "table" then return nil end
+    local s, i = LootMaster.Text(m.s), PositiveId(m.i)
+    if not (s and i) then return nil end
+    return { s = s, i = i, w = LootMaster.Text(m.w) }
+end
+
 function LootMaster.CheckVote(m)
     if type(m) ~= "table" then return nil end
     local s, i, c = LootMaster.Text(m.s), PositiveId(m.i), LootMaster.Text(m.c)
@@ -438,13 +506,55 @@ function LootMaster.NewQueue()
     return { entries = {}, n = 0 }
 end
 
--- entry = { itemId, link, to, guid, how }; returns the stored entry, waiting.
+-- entry = { itemId, link, to, guid, how, at }; at is time() when it was queued. Returns the
+-- stored entry, waiting.
 function LootMaster.QueueAdd(q, entry)
     q.n = q.n + 1
     local e = { id = q.n, itemId = entry.itemId, link = entry.link, to = entry.to, guid = entry.guid,
-        how = entry.how, state = "waiting", note = "" }
+        how = entry.how, state = "waiting", note = "", at = entry.at, key = entry.key,
+        awardId = entry.awardId }
     q.entries[#q.entries + 1] = e
     return e
+end
+
+-- A bound item can be traded for two hours after it drops.
+LootMaster.TRADE_WINDOW = 7200
+
+-- The queue as plain saved data: { n, entries }. A copy, so later changes do not leak in.
+function LootMaster.SaveQueue(q)
+    local out = { n = q.n, entries = {} }
+    for i, e in ipairs(q.entries) do
+        out.entries[i] = { id = e.id, itemId = e.itemId, link = e.link, to = e.to, guid = e.guid,
+            how = e.how, state = e.state, note = e.note, at = e.at,
+            awardId = e.awardId }
+    end
+    return out
+end
+
+--[[
+The queue back from what SaveQueue wrote (saved may be nil or empty). now: time(). An entry
+older than the trade window, or with no time on it, is dropped. A trade that was part way
+(opening, open, placed) starts again as waiting, since the window it ran in is gone.
+]]
+function LootMaster.RestoreQueue(saved, now)
+    local q = LootMaster.NewQueue()
+    if type(saved) ~= "table" then return q end
+    now = now or 0
+    if type(saved.n) == "number" then q.n = saved.n end
+    for _, s in ipairs(type(saved.entries) == "table" and saved.entries or {}) do
+        if type(s) == "table" and type(s.id) == "number" and type(s.at) == "number"
+            and now - s.at <= LootMaster.TRADE_WINDOW then
+            local e = { id = s.id, itemId = s.itemId, link = s.link, to = s.to, guid = s.guid, how = s.how,
+                state = s.state, note = s.note or "", at = s.at, awardId = s.awardId }
+            -- A finished one is only a line on the screen: it does not come back.
+            if e.state ~= "done" then
+                e.state = "waiting"
+                q.entries[#q.entries + 1] = e
+            end
+            if e.id > q.n then q.n = e.id end
+        end
+    end
+    return q
 end
 
 function LootMaster.QueueGet(q, id)
@@ -464,10 +574,60 @@ function LootMaster.QueueRemove(q, id)
     return nil
 end
 
+-- Takes the queue entries for this item and winner off the queue (not ones already traded);
+-- returns their ids. Matches the guid when both sides have one, else the name.
+-- key: the item's, so undoing one of two copies leaves the other's debt alone.
+function LootMaster.QueueDropFor(q, itemId, guid, name, key)
+    local ids = {}
+    for _, e in ipairs(q.entries) do
+        local same
+        if guid and e.guid then
+            same = guid == e.guid           -- a guid on both sides decides
+        else
+            same = LootMaster.NameKey(e.to) == LootMaster.NameKey(name)
+        end
+        if key and e.key and e.key ~= key then same = false end
+        if e.itemId == itemId and same and e.state ~= "done" then ids[#ids + 1] = e.id end
+    end
+    for _, id in ipairs(ids) do LootMaster.QueueRemove(q, id) end
+    return ids
+end
+
+-- Why an award cannot be undone now, or nil: a trade for it is under way (it would stay in the
+-- trade window for the undone winner), it already went over, or the loot window handed it over.
+function LootMaster.UndoBlock(it, q, guid, name)
+    if it.giving then return "the loot window is handing it over" end
+    if it.given == true then return "the loot window already gave it to " .. tostring(name) end
+    for _, e in ipairs(q.entries) do
+        local same
+        if guid and e.guid then same = guid == e.guid
+        else same = LootMaster.NameKey(e.to) == LootMaster.NameKey(name) end
+        -- Two copies to one player are two entries: only this item's own counts, when known.
+        if e.itemId == it.itemId and same and (e.key == nil or it.key == nil or e.key == it.key) then
+            if e.state == "done" then return "it was already traded to " .. tostring(name) end
+            if e.state == "opening" or e.state == "open" or e.state == "placed" or e.state == "giving" then
+                return "close the trade first"
+            end
+        end
+    end
+    return nil
+end
+
+-- An awarded item is open again: back to its council session, its roll's decision, or waiting.
+-- live: the id of the council session running now, false for none; a session that is over
+-- can't take the item back. Nil takes the item's own as running.
+function LootMaster.Reopen(it, live)
+    if type(it) ~= "table" or it.state ~= "awarded" then return false end
+    it.awardedTo, it.how = nil, nil
+    if it.mode == "council" and it.s and (live == nil or live == it.s) then it.state = "council"
+    elseif it.winner then it.state = "decided"
+    else it.state = "waiting" end
+    return true
+end
+
 --[[
-Whether a bag item can be traded, from its tooltip's lines (C_TooltipInfo.GetBagItem's
-leftText). soulbound: the client's ITEM_SOULBOUND; window: the start of its
-BIND_TRADE_TIME_REMAINING ("You may trade this item with players that were also eligible to
+Whether a bag item can be traded, from its tooltip's lines. soulbound: the client's
+ITEM_SOULBOUND; window: LootMaster.WindowText of its BIND_TRADE_TIME_REMAINING ("You may trade this item with players that were also eligible to
 loot this item for the next"). Returns "free" (not bound), "window" (bound, still tradable:
 not yet seen working on Forever) or "bound" (can't be traded).
 ]]
@@ -478,12 +638,85 @@ function LootMaster.BindState(lines, soulbound, window)
     for _, text in ipairs(lines or {}) do
         if type(text) == "string" then
             if text == soulbound then bound = true end
-            if text:sub(1, #window) == window then open = true end
+            if text:find(window, 1, true) then open = true end
         end
     end
     if open then return "window" end
     if bound then return "bound" end
     return "free"
+end
+
+-- The longest plain part of a client string with a "%s" in it: what a line made from it
+-- always holds, wherever the language puts the time. Nil when there is none.
+function LootMaster.WindowText(format)
+    if type(format) ~= "string" then return nil end
+    local best
+    for part in (format:gsub("%%%d*%$?[sd]", "\0") .. "\0"):gmatch("(.-)%z") do
+        part = part:match("^%s*(.-)%s*$")
+        if #part > 0 and (not best or #part > #best) then best = part end
+    end
+    return best
+end
+
+--[[
+Matches the drops a loot window shows to the items already listed from one, so a corpse
+opened again lists nothing twice. items: the looter's list; seen = { { slot, itemId, source } }
+in slot order, source the corpse's GUID or nil. An item found again gets its slot back.
+Returns the drops that are new. With no source on both sides an awarded item is never taken
+for a new drop's: the second would go missing.
+]]
+function LootMaster.MatchDrops(items, seen)
+    local taken, fresh = {}, {}
+    for _, d in ipairs(seen) do
+        local hit
+        for _, it in ipairs(items) do
+            if it.dropped and not it.cleared and not taken[it] and it.itemId == d.itemId then
+                local same
+                if it.source and d.source then same = it.source == d.source
+                else same = it.state ~= "awarded" end
+                if same then hit = it; break end
+            end
+        end
+        if hit then
+            taken[hit] = true
+            hit.slot = d.slot
+        else
+            fresh[#fresh + 1] = d
+        end
+    end
+    return fresh
+end
+
+-- The queue entries still owed to a trade's partner, oldest first, at most one trade's worth.
+-- first: the entry the trade was asked for, ahead of the rest. have(entry): whether its item
+-- can go in now, so what is not in the bags takes no slot; nil takes them all.
+function LootMaster.OwedTo(q, partner, members, first, have)
+    local out = {}
+    local function Take(e)
+        if e.state ~= "done" and e.state ~= "giving" and #out < LootMaster.TRADE_SLOTS
+            and LootMaster.TradeMatches(e, partner, members) and (not have or have(e)) then
+            out[#out + 1] = e
+        end
+    end
+    if first then Take(first) end
+    for _, e in ipairs(q.entries) do
+        if e ~= first then Take(e) end
+    end
+    return out
+end
+
+-- Which of a trade's entries went over, by what left the bags: { [entry id] = true }.
+-- before and after are { [itemId] = count }; two copies of one item need two gone.
+function LootMaster.TradeGone(entries, before, after)
+    local gone, left = {}, {}
+    for id, n in pairs(before) do left[id] = n - (after[id] or 0) end
+    for _, e in ipairs(entries) do
+        if (left[e.itemId] or 0) > 0 then
+            left[e.itemId] = left[e.itemId] - 1
+            gone[e.id] = true
+        end
+    end
+    return gone
 end
 
 --[[
@@ -566,7 +799,9 @@ local lockbox                   -- { key, n, at }: waiting for our own RandomRol
 local held = {}                 -- starts pressed during an encounter, run when it ends
 local incoming                  -- the roll this client is asked about
 local council                   -- the council session this client follows
-local trading                   -- { id, at, before, shown }
+local trading                   -- { id, at }: a trade we asked for, until a trade window opens
+local openTrade                 -- { partner, entries, before, at, used }: the trade window open now
+local lastTradeDone             -- when the client last said a trade completed
 local lastTradeError
 local sessionN = 0
 local listeners = {}
@@ -597,7 +832,15 @@ local function ServerNow()
     return R(Call(GetServerTime)) or R(Call(time)) or 0
 end
 
+local restored = false
+
+-- The queue is small: written on every change to it, restored once at load.
+local function PersistQueue()
+    if restored and ns.cdb then ns.cdb.lootQueue = LootMaster.SaveQueue(queue) end
+end
+
 local function Notify(kind)
+    if kind == "queue" then PersistQueue() end
     for _, key in ipairs(Util.SortedKeys(listeners)) do
         local ok, err = pcall(listeners[key], kind)
         if not ok then ns.Debug("loot listener " .. key .. " failed: " .. tostring(err)) end
@@ -688,7 +931,20 @@ local function AdmitNow(from)
     return LootMaster.Admit(members, MethodNow(), me.name, from)
 end
 
-local heldMessages = {}   -- kind -> function: the latest refused message of each kind, kept through combat
+-- Refused messages kept through combat, in order: { kind, redo }. Awards and undos are all
+-- kept, since each says something; of the rest only the latest of a kind still matters.
+local heldMessages = {}
+local HELD_MAX = 20
+
+local function HoldMessage(kind, redo)
+    if kind ~= "lw" and kind ~= "lu" then
+        for i = #heldMessages, 1, -1 do
+            if heldMessages[i].kind == kind then table.remove(heldMessages, i) end
+        end
+    end
+    if #heldMessages >= HELD_MAX then table.remove(heldMessages, 1) end
+    heldMessages[#heldMessages + 1] = { kind = kind, redo = redo }
+end
 
 -- A sender who is not the group's looter is dropped; the group is read once more first,
 -- in case a master looter or leader change is not in `members` yet. In combat the roster
@@ -698,7 +954,7 @@ local function FromGroupLooter(kind, from, redo, again)
     local verdict = AdmitNow(from)
     if verdict == "no" then
         if Restrict.InCombat() and redo and not again then
-            heldMessages[kind] = redo
+            HoldMessage(kind, redo)
             ns.Debug("loot: " .. kind .. " from " .. tostring(from) .. " held until combat ends")
             return false
         end
@@ -717,7 +973,7 @@ end
 local function ReleaseHeld()
     local list = heldMessages
     heldMessages = {}
-    for _, redo in pairs(list) do redo() end
+    for _, h in ipairs(list) do h.redo() end
 end
 
 function LootMaster.IsLooter()
@@ -805,10 +1061,12 @@ local function DefaultMode()
     return r and r.lootMode == "council" and "council" or "roll"
 end
 
-local function AddItem(itemId, link, slot)
+-- drop: { slot, source } for an item from the loot window.
+local function AddItem(itemId, link, drop)
     nextKey = nextKey + 1
     local it = { key = nextKey, itemId = itemId, link = link or ("item " .. itemId),
-        name = LootMaster.LinkName(link) or ("item " .. itemId), slot = slot, mode = DefaultMode(),
+        name = LootMaster.LinkName(link) or ("item " .. itemId), slot = drop and drop.slot,
+        source = drop and drop.source, dropped = drop ~= nil, mode = DefaultMode(),
         state = "waiting", boss = BossNow() }
     items[#items + 1] = it
     selected = selected or it.key
@@ -829,28 +1087,56 @@ local function BagLink(bag, slot)
     return R(Call(C_Container and C_Container.GetContainerItemLink, bag, slot))
 end
 
-local FindInBags
+local SCAN_NAME = "MarkedForDeathScanTooltip"
+local scan
 
--- The bag item's bind state from its tooltip; "free" when the tooltip can't be read.
-local function BindStateOf(itemId)
-    local bag, slot = FindInBags(itemId)
-    if not bag then return "free" end
+-- A bag item's tooltip lines. C_TooltipInfo.GetBagItem is there on Forever but can raise an
+-- error, so a hidden tooltip is read when it does. Nil when neither can be read.
+local function TooltipLines(bag, slot)
     local data = Call(C_TooltipInfo and C_TooltipInfo.GetBagItem, bag, slot)
-    if type(data) ~= "table" or type(data.lines) ~= "table" then return "free" end
-    local lines = {}
-    for i, line in ipairs(data.lines) do lines[i] = type(line) == "table" and R(line.leftText) or nil end
-    local window = R(BIND_TRADE_TIME_REMAINING)
-    window = type(window) == "string" and window:match("^(.-)%%") or nil
-    return LootMaster.BindState(lines, R(ITEM_SOULBOUND), window)
+    if type(data) == "table" and type(data.lines) == "table" and #data.lines > 0 then
+        local lines = {}
+        for i, line in ipairs(data.lines) do lines[i] = type(line) == "table" and R(line.leftText) or "" end
+        return lines
+    end
+    return Call(function()
+        scan = scan or CreateFrame("GameTooltip", SCAN_NAME, nil, "GameTooltipTemplate")
+        scan:SetOwner(WorldFrame, "ANCHOR_NONE")
+        scan:ClearLines()
+        scan:SetBagItem(bag, slot)
+        local lines = {}
+        for i = 1, scan:NumLines() or 0 do
+            local text = _G[SCAN_NAME .. "TextLeft" .. i]
+            lines[i] = text and R(text:GetText()) or ""
+        end
+        return lines
+    end)
 end
 
-FindInBags = function(itemId)
+-- "free", "window" or "bound" (LootMaster.BindState); "free" when the tooltip can't be read.
+local function BindAt(bag, slot)
+    return LootMaster.BindState(TooltipLines(bag, slot), R(ITEM_SOULBOUND),
+        LootMaster.WindowText(R(BIND_TRADE_TIME_REMAINING)))
+end
+
+-- A copy of the item that can go into a trade: bag, slot, bind state. Passes over copies in
+-- `used` ("bag:slot"), locked ones and bound ones. Nil and "bound" when only bound copies
+-- are left, nil and "missing" when there is none.
+local function FindTradable(itemId, used)
+    local why = "missing"
     for bag = 0, MAX_BAG do
         for slot = 1, MAX_SLOT do
-            if LootMaster.ItemId(BagLink(bag, slot)) == itemId then return bag, slot end
+            if not (used and used[bag .. ":" .. slot]) and LootMaster.ItemId(BagLink(bag, slot)) == itemId then
+                local info = Call(C_Container.GetContainerItemInfo, bag, slot)
+                if not (type(info) == "table" and R(info.isLocked) == true) then
+                    local bind = BindAt(bag, slot)
+                    if bind ~= "bound" then return bag, slot, bind end
+                    why = "bound"
+                end
+            end
         end
     end
-    return nil
+    return nil, why
 end
 
 local function CountInBags(itemId)
@@ -886,7 +1172,7 @@ end
 
 local function Record(it, winner, how, detail, why)
     local history = ns.db and ns.db.lootHistory
-    if type(history) ~= "table" then return end
+    if type(history) ~= "table" then return nil end
     local where = Where()
     local award = {
         at = ServerNow(), itemId = it.itemId, instanceId = where.instanceId or 0,
@@ -902,49 +1188,166 @@ local function Record(it, winner, how, detail, why)
         if why.council and award.council then award.council.voters = why.council.voters end
     end
     if how == "lockbox" and detail then award.lockbox = { roll = detail.roll, of = detail.of } end
-    LootHistory.Award(history, award)
+    local stored = LootHistory.Award(history, award)
     if ns.UI and ns.UI.Changed then pcall(ns.UI.Changed, "loot") end
+    return stored
+end
+
+-- Puts the winner back on the prio list for this item. Never raises.
+local function UncrossWinner(itemId, winner)
+    if not (winner and winner.guid and ns.db and ns.db.prioCrossed) then return end
+    local ok, err = pcall(function()
+        local _, extra = CardCtx(itemId)
+        local teamId, phaseId = extra.team and extra.team.id, extra.phase and extra.phase.id
+        if teamId and phaseId then
+            ns.LootCard.Uncross(ns.db.prioCrossed, phaseId, teamId, itemId, winner.guid)
+        end
+    end)
+    if not ok then ns.Debug("loot: uncross failed: " .. tostring(err)) end
 end
 
 local function ToQueue(it, winner, how, why)
     local e = LootMaster.QueueAdd(queue, { itemId = it.itemId, link = it.link, to = winner.name, guid = winner.guid,
-        how = how })
+        how = how, at = ServerNow(), key = it.key, awardId = it.awardId })
     if why then e.note = why end
     Notify("queue")
     return e
 end
 
-local function Candidate(slot, name)
-    local list = {}
-    for i = 1, 40 do
-        local c = R(Call(GetMasterLootCandidate, slot, i))
-        if type(c) == "string" then list[i] = c end
-    end
-    return LootMaster.CandidateIndex(list, name)
+-- Whether the loot window is ours to give from now.
+local function WindowOpen()
+    if not lootOpen then return false end
+    local method = MethodNow()
+    return method.master == true and method.isMe ~= false
 end
 
-local function Deliver(it, winner, how)
-    local method = MethodNow()
-    if lootOpen and it.slot and method.master and method.isMe ~= false then
-        local index = Candidate(it.slot, winner.name)
-        if not index then
-            ToQueue(it, winner, how, "not on the loot window's list: loot it yourself, then trade")
-            return
+-- The loot window as it is now: the item's slot found again by link, and the candidates.
+local function WindowPlan(it, name)
+    local n = R(Call(GetNumLootItems)) or 0
+    local links = {}
+    for i = 1, n do links[i] = R(Call(GetLootSlotLink, i)) end
+    local slot = LootMaster.SlotOf(links, it.slot, it.link)
+    if not slot then return { action = "trade", gone = true } end
+    local list = {}
+    for i = 1, 40 do
+        -- Forever can answer a two-part name as two values, as UnitName does.
+        local first, second = Call(GetMasterLootCandidate, slot, i)
+        list[i] = Name.Join(R(first), R(second))
+    end
+    return LootMaster.GivePlan(list, name), slot
+end
+
+-- The client's words for a refused hand-out; the same line for anything else is not ours.
+local GIVE_ERRORS = { "ERR_LOOT_MASTER_INV_FULL", "ERR_LOOT_MASTER_UNIQUE_ITEM", "ERR_LOOT_MASTER_OTHER",
+    "ERR_LOOT_PLAYER_NOT_FOUND", "ERR_LOOT_TOO_FAR", "ERR_ITEM_MAX_COUNT" }
+
+local function GiveError(message)
+    if type(message) ~= "string" then return nil end
+    for _, key in ipairs(GIVE_ERRORS) do
+        if message == R(_G[key]) then return (message:gsub("%.$", "")) end
+    end
+    return nil
+end
+
+local gives = {}          -- hand-outs under way, oldest first: { it, winner, how, entry }
+local windowGave = {}     -- items a cleared slot already settled whose loot line is still to come
+local LOOT_LINE_WAIT = 10 -- seconds a loot line may trail its hand-out
+
+local function EndGive(it)
+    it.giving = nil
+    for i = #gives, 1, -1 do
+        if gives[i].it == it then table.remove(gives, i) end
+    end
+end
+
+-- The item is with its winner: nothing is owed for it any more.
+local function GiveDone(it)
+    EndGive(it)
+    it.slot, it.cleared, it.given = nil, true, true
+    for _, e in ipairs(queue.entries) do
+        if e.key == it.key and e.state ~= "done" then
+            e.state, e.note = "done", "given from the loot window"
         end
-        it.cleared = false
-        Call(GiveMasterLoot, it.slot, index)
-        Write("loot", "GiveMasterLoot " .. it.name .. " to " .. winner.name)
-        -- Seen working (report 41); still checked, so a refusal sends it to the trade queue.
-        C_Timer.After(LootMaster.GIVE_CHECK, function()
-            if it.cleared then return end
-            ToQueue(it, winner, how, "the loot window did not hand it over: loot it yourself, then trade")
-            ns.Print(AMBER .. it.link .. " did not go from the loot window." .. CLOSE
-                .. " Loot it yourself; it waits in the trade queue for " .. winner.name .. ".")
+    end
+    Notify("queue")
+    Notify("items")
+end
+
+-- The hand-out did not happen: the item waits in the trade queue, with why. refused: the
+-- game said no, rather than nothing being heard in time.
+local function GiveFailed(g, why, refused)
+    local it = g.it
+    EndGive(it)
+    if refused then it.gaveAt = nil end     -- no loot line will come for this one
+    if g.entry then
+        g.entry.state, g.entry.note = "waiting", why
+        Notify("queue")
+    else
+        ToQueue(it, g.winner, g.how, why)
+    end
+    ns.Print(AMBER .. it.link .. " did not go to " .. g.winner.name .. ": " .. why .. "." .. CLOSE
+        .. " It waits in the trade queue: click it to try again.")
+    Notify("items")
+end
+
+-- Hands an item over from the open loot window. It has gone when its slot clears or the
+-- game's loot line names the winner; an error from the game, or neither, sends it to the
+-- queue. entry: the queue entry this settles, when it was already waiting there.
+local function GiveFromWindow(it, winner, how, plan, slot, entry)
+    local g = { it = it, winner = winner, how = how, entry = entry }
+    it.slot, it.giving, it.gaveAt = slot, true, Now()
+    gives[#gives + 1] = g
+    Call(GiveMasterLoot, slot, plan.index)
+    Write("loot", "GiveMasterLoot " .. it.name .. " to " .. winner.name)
+    local function Pending()
+        for _, other in ipairs(gives) do if other == g then return true end end
+        return false
+    end
+    C_Timer.After(LootMaster.GIVE_CHECK, function()
+        if not Pending() then return end
+        if not lootOpen then GiveFailed(g, "the loot window closed first") return end
+        C_Timer.After(LootMaster.GIVE_RECHECK, function()
+            if Pending() then
+                GiveFailed(g, lootOpen and "the loot window kept it" or "the loot window closed first")
+            end
         end)
+    end)
+end
+
+-- "Ana Lima receives loot: [Item]": settles a hand-out whose cleared slot was never seen
+-- (the window closed first), also just after it was put in the queue.
+local function OnLootLine(_, text, who)
+    local itemId, name = LootMaster.ItemId(R(text)), R(who)
+    if not itemId or type(name) ~= "string" then return end
+    local key, now = LootMaster.NameKey(name), Now()
+    for i = #windowGave, 1, -1 do
+        if now - windowGave[i].at > LOOT_LINE_WAIT then table.remove(windowGave, i) end
+    end
+    for i, w in ipairs(windowGave) do
+        if w.itemId == itemId and w.to == key then table.remove(windowGave, i) return end
+    end
+    -- One still being handed over comes before one given up on.
+    for _, pending in ipairs({ true, false }) do
+        for _, it in ipairs(items) do
+            if it.itemId == itemId and it.gaveAt and not it.given and it.state == "awarded"
+                and (it.giving == true) == pending
+                and now - it.gaveAt <= LOOT_LINE_WAIT and LootMaster.NameKey(it.awardedTo) == key then
+                GiveDone(it)
+                return
+            end
+        end
+    end
+end
+
+local function Deliver(it, winner, how, plan, slot)
+    if plan and plan.action == "give" and slot then
+        GiveFromWindow(it, winner, how, plan, slot)
         return
     end
     if winner.guid and winner.guid == me.guid then return end   -- given to yourself: nothing to trade
-    ToQueue(it, winner, how)
+    local why
+    if it.dropped and not it.cleared then why = "still on the corpse: open its loot, then click here" end
+    ToQueue(it, winner, how, why)
 end
 
 local function RollDetail(it, name)
@@ -979,12 +1382,53 @@ function LootMaster.Award(key, name, how, detail)
     if how == "roll" then detail = detail or RollDetail(it, winner.name) end
     if how == "council" then detail = detail or CouncilDetail(it, winner.name) end
     if how == "roll" and not detail then how = "direct" end
+    -- With the loot window open, judge it first: a winner it cannot give to records nothing.
+    local plan, slot
+    if it.slot and WindowOpen() then
+        plan, slot = WindowPlan(it, winner.name)
+        if plan and plan.action == "refuse" then
+            ns.Print(AMBER .. it.link .. " not awarded:" .. CLOSE .. " " .. plan.why .. ". Pick someone else.")
+            return false, plan.why
+        end
+    end
     it.state, it.awardedTo, it.how = "awarded", winner.name, how
     Say(LootMaster.AwardLine(it.link, winner.name, how, detail), false)
     Send({ t = "lw", s = it.s or "direct", i = it.itemId, w = winner.name, how = how })
     local why = WinnerWhy(it.itemId, winner, how == "council" and detail or nil)
-    Record(it, winner, how, detail, why)
-    Deliver(it, winner, how)
+    local stored = Record(it, winner, how, detail, why)
+    it.awardId, it.awardGuid = stored and stored.id, winner.guid
+    Deliver(it, winner, how, plan, slot)
+    Notify("items")
+    return true
+end
+
+-- Takes an award back (a misclick): the history row is marked undone and kept, the winner is
+-- off the prio cross-off, the trade entry is dropped, the item can be awarded again. Looter
+-- only; a press sends the chat line and the lu message.
+function LootMaster.Undo(key)
+    local it = Find(key)
+    if not it then return false, "no such item" end
+    if it.state ~= "awarded" then return false, "it has not been given" end
+    local ok, why = LootMaster.IsLooter()
+    if not ok then return false, why end
+    local name = it.awardedTo
+    local winner = LootMaster.FindMember(members, name) or { name = name, guid = it.awardGuid }
+    local guid = winner.guid or it.awardGuid
+    local blocked = LootMaster.UndoBlock(it, queue, guid, name)
+    if blocked then return false, blocked end
+    local history = ns.db and ns.db.lootHistory
+    LootHistory.MarkUndone(LootHistory.Find(history, it.awardId), ServerNow())
+    UncrossWinner(it.itemId, { name = name, guid = guid })
+    for _, id in ipairs(LootMaster.QueueDropFor(queue, it.itemId, guid, name, it.key)) do
+        if trading and trading.id == id then trading = nil end
+    end
+    Notify("queue")
+    Say(format("Award of %s to %s undone.", it.link, tostring(name)), false)
+    Send({ t = "lu", s = it.s or "direct", i = it.itemId, w = name })
+    LootMaster.Reopen(it, council and council.s or false)
+    if council and council.s == it.s and council.awarded then council.awarded[it.itemId] = nil end
+    it.awardId, it.awardGuid = nil, nil
+    if ns.UI and ns.UI.Changed then pcall(ns.UI.Changed, "loot") end
     Notify("items")
     return true
 end
@@ -1038,30 +1482,49 @@ local function BeginRoll(it, only)
             end)
         end
     end
-    -- One second past the close, so a line sent just before it has arrived.
-    C_Timer.After(sec + 1, function() EndRoll(it, s) end)
+    -- Past the close, so a roll made just before it has arrived (LootRolls counts it).
+    C_Timer.After(sec + LootRolls.GRACE, function() EndRoll(it, s) end)
     Notify("items")
+end
+
+-- Why a roll on this item cannot start now, or nil.
+local function RollBlock(it, tie)
+    if Find(it.key) ~= it then return "it was taken off the list" end
+    if it.state == "awarded" then return "already given" end
+    if it.state == "council" then return "this item is in a council session" end
+    if tie and not it.tied then return "no tie to reroll" end
+    local ok, why = LootMaster.IsLooter()
+    if not ok then return why end
+    if rolling == it.key then return "already rolling" end
+    if rolling then return "another roll is running" end
+    return nil
+end
+
+-- Asked again when a start held through a boss fight runs: things may have moved on.
+local function RollWhenFree(what, it, tie, only)
+    return WhenFree(what, function()
+        local why = RollBlock(it, tie)
+        if why then ns.Print(what .. " did not start: " .. why .. ".") return end
+        BeginRoll(it, only)
+    end)
 end
 
 function LootMaster.StartRoll(key)
     local it = Find(key)
     if not it then return false, "no such item" end
-    if it.state == "awarded" then return false, "already given" end
-    if it.state == "council" then return false, "this item is in a council session" end
-    local ok, why = LootMaster.IsLooter()
-    if not ok then return false, why end
-    if rolling == key then return false, "already rolling" end
-    if rolling then return false, "another roll is running" end
-    return WhenFree("The roll on " .. it.name, function() BeginRoll(it, nil) end)
+    local why = RollBlock(it)
+    if why then return false, why end
+    return RollWhenFree("The roll on " .. it.name, it, false, nil)
 end
 
 function LootMaster.RerollTies(key)
     local it = Find(key)
     if not (it and it.tied) then return false, "no tie to reroll" end
-    if rolling then return false, "another roll is running" end
+    local why = RollBlock(it, true)
+    if why then return false, why end
     local names = {}
     for i, r in ipairs(it.tied) do names[i] = r.who end
-    return WhenFree("The reroll on " .. it.name, function() BeginRoll(it, names) end)
+    return RollWhenFree("The reroll on " .. it.name, it, true, names)
 end
 
 function LootMaster.Lockbox(key)
@@ -1074,10 +1537,12 @@ function LootMaster.Lockbox(key)
     ReadMembers()
     local n = #members
     return WhenFree("The lockbox roll", function()
-        lockbox = { key = key, n = n, at = Now() }
+        if it.state == "awarded" or lockbox or Find(key) ~= it then ns.Print("the lockbox roll did not start: press Lockbox again.") return end
+        local mine = { key = key, n = n, at = Now() }
+        lockbox = mine
         Call(RandomRoll, 1, n)
         C_Timer.After(10, function()
-            if lockbox and lockbox.key == key then
+            if lockbox == mine then
                 lockbox = nil
                 ns.Print(AMBER .. "the lockbox roll was not seen in chat; try again." .. CLOSE)
             end
@@ -1136,7 +1601,7 @@ end
 
 local function OnRollStart(msg, from, channel, again)
     local m = LootMaster.CheckRollStart(msg)
-    if not m then return end
+    if not (m and LootMaster.Accept("lr", channel)) then return end
     if not FromGroupLooter("lr", from, function() OnRollStart(msg, from, channel, true) end, again) then return end
     if m.only and not InNames(m.only, me.name) then return end
     local _, link = Call(C_Item and C_Item.GetItemInfo, m.i)
@@ -1144,9 +1609,9 @@ local function OnRollStart(msg, from, channel, again)
     Notify("incoming")
 end
 
-local function OnRollEnd(msg, from)
+local function OnRollEnd(msg, from, channel)
     local m = LootMaster.CheckRollEnd(msg)
-    if m and incoming and incoming.s == m.s and LootMaster.FromLooter(members, from, incoming.from) then
+    if m and LootMaster.Accept("lx", channel) and incoming and incoming.s == m.s and LootMaster.FromLooter(members, from, incoming.from) then
         incoming = nil
         Notify("incoming")
     end
@@ -1154,7 +1619,7 @@ end
 
 local function OnAward(msg, from, channel, again)
     local m = LootMaster.CheckAward(msg)
-    if not m then return end
+    if not (m and LootMaster.Accept("lw", channel)) then return end
     if not FromGroupLooter("lw", from, function() OnAward(msg, from, channel, true) end, again) then return end
     if incoming and incoming.s == m.s then incoming = nil; Notify("incoming") end
     if council and council.s == m.s then
@@ -1167,6 +1632,27 @@ local function OnAward(msg, from, channel, again)
         local winner = LootMaster.FindMember(members, m.w)
         if winner and winner.guid then WinnerWhy(m.i, winner, nil); Notify("council") end
     end
+end
+
+-- Follows the looter's undo: the winner is no longer crossed off on this client's card.
+local function OnUndo(msg, from, channel, again)
+    local m = LootMaster.CheckUndo(msg)
+    if not (m and LootMaster.Accept("lu", channel)) then return end
+    if not FromGroupLooter("lu", from, function() OnUndo(msg, from, channel, true) end, again) then return end
+    if not council then return end
+    local name = m.w
+    if council.s == m.s and council.awarded[m.i] then
+        name = name or council.awarded[m.i]
+        council.awarded[m.i] = nil
+    end
+    -- Same guard as OnAward's cross-off, which also takes awards made outside the session:
+    -- only a council member, from the session's looter.
+    local winner = name and LootMaster.FindMember(members, name)
+    if winner and winner.guid and LootMaster.IsCouncil() and council.from
+        and LootMaster.FromLooter(members, from, council.from) then
+        UncrossWinner(m.i, winner)
+    end
+    Notify("council")
 end
 
 --------------------------------------------------------------------------------
@@ -1192,6 +1678,10 @@ function LootMaster.IsCouncil()
 end
 
 local function NewCouncil(s, ids, sec, names, mine)
+    -- One session at a time: what an earlier one left undecided can be started again.
+    for _, it in ipairs(items) do
+        if it.state == "council" and it.s ~= s then it.state, it.s = "waiting", nil end
+    end
     council = { s = s, items = ids, sec = sec, closes = Now() + sec, names = names, mine = mine,
         session = LootCouncil.New(ids, sec, Now(), names), myAnswers = {}, awarded = {},
         from = mine and me.name or nil }
@@ -1218,10 +1708,14 @@ function LootMaster.StartCouncil()
             LootMaster.COUNCIL_DEFAULT)
         local s = SessionId()
         local ids = {}
-        for i, it in ipairs(list) do
-            ids[i] = it.itemId
-            it.state, it.s = "council", s
+        for _, it in ipairs(list) do
+            -- Held through a boss fight, an item may have been given out meanwhile.
+            if it.state == "waiting" and Find(it.key) == it then
+                ids[#ids + 1] = it.itemId
+                it.state, it.s = "council", s
+            end
         end
+        if #ids == 0 then return end
         NewCouncil(s, ids, sec, names, true)
         Send({ t = "cs", s = s, items = ids, sec = sec, c = names })
         Say(string.format("Loot council: %d item%s. Answer in the MFD popup, %d seconds.", #ids,
@@ -1260,7 +1754,7 @@ end
 
 local function OnCouncilStart(msg, from, channel, again)
     local m = LootMaster.CheckCouncilStart(msg)
-    if not m then return end
+    if not (m and LootMaster.Accept("cs", channel)) then return end
     if not FromGroupLooter("cs", from, function() OnCouncilStart(msg, from, channel, true) end, again) then return end
     NewCouncil(m.s, m.items, m.sec, m.c, false)
     council.from = from
@@ -1287,16 +1781,16 @@ function LootMaster.TakeVote(session, members, from, m)
     return LootCouncil.Vote(session, who, m.i, m.c, true)
 end
 
-local function OnCouncilAnswer(msg, from)
+local function OnCouncilAnswer(msg, from, channel)
     local m = LootMaster.CheckAnswer(msg)
-    if not (m and council and council.s == m.s) then return end
+    if not (m and LootMaster.Accept("ca", channel) and council and council.s == m.s) then return end
     if not LootMaster.TakeAnswer(council.session, members, from, m, Now()) then return end
     if LootMaster.IsCouncil() then Notify("council") end
 end
 
-local function OnCouncilVote(msg, from)
+local function OnCouncilVote(msg, from, channel)
     local m = LootMaster.CheckVote(msg)
-    if not (m and council and council.s == m.s) then return end
+    if not (m and LootMaster.Accept("cv", channel) and council and council.s == m.s) then return end
     if not LootMaster.TakeVote(council.session, members, from, m) then return end
     if LootMaster.IsCouncil() then Notify("council") end
 end
@@ -1355,6 +1849,7 @@ function LootMaster.Remove(key)
     if rolling == key then return false, "the roll is still running" end
     for i, it in ipairs(items) do
         if it.key == key then
+            if it.giving then return false, "the loot window is handing it over" end
             table.remove(items, i)
             if selected == key then selected = items[1] and items[1].key or nil end
             Notify("items")
@@ -1515,30 +2010,51 @@ function LootMaster.CardRows(itemId)
 end
 
 --------------------------------------------------------------------------------
--- Trades: MFD opens the trade and places the item; the looter presses Trade.
+-- Trades: the looter presses Trade, MFD never does. Any trade with a player who is owed
+-- something gets their items put in, whoever opened it and however many they won.
 --------------------------------------------------------------------------------
+
+-- Gives a queued item from the loot window when it is still in the one open now. Returns
+-- nil when it is not there, else true, or false and why.
+local function GiveQueued(e)
+    local it = e.key and Find(e.key)
+    if not (it and it.slot and not it.giving and WindowOpen()) then return nil end
+    local plan, slot = WindowPlan(it, e.to)
+    if plan.action == "refuse" then return false, plan.why end
+    if plan.action ~= "give" or not slot then return nil end
+    e.state, e.note = "giving", "giving it from the loot window"
+    GiveFromWindow(it, { name = e.to, guid = e.guid }, e.how, plan, slot, e)
+    Notify("queue")
+    return true
+end
 
 function LootMaster.Trade(id)
     local e = LootMaster.QueueGet(queue, id)
     if not e then return false, "no such entry" end
-    if trading then return false, "a trade is already opening" end
+    if e.state == "giving" then return false, "the loot window is handing it over" end
+    local given, whyNot = GiveQueued(e)
+    if given ~= nil then return given, whyNot end
+    if trading or openTrade then return false, "a trade is already open" end
     ReadMembers()
     local m = LootMaster.FindMember(members, e.to)
     if not (m and m.unit) then return false, e.to .. " is not in the group" end
-    local before = CountInBags(e.itemId)
-    if before == 0 then return false, "the item is not in your bags" end
-    local bind = BindStateOf(e.itemId)
-    if bind == "bound" then
-        e.note = "soulbound and past its trade time: it can't be traded"
-        Notify("queue")
-        return false, (LootMaster.LinkName(e.link) or "the item") .. " is soulbound and can no longer be traded"
+    local bag, why = FindTradable(e.itemId)
+    if not bag then
+        local name = LootMaster.LinkName(e.link) or "the item"
+        if why == "bound" then
+            e.note = "soulbound and past its trade time: it can't be traded"
+            Notify("queue")
+            return false, name .. " is soulbound and can no longer be traded"
+        end
+        return false, name .. " is not in your bags"
     end
-    trading = { id = id, at = Now(), before = before, bind = bind }
+    local mine = { id = id, at = Now() }
+    trading = mine
     lastTradeError = nil
     e.state, e.note = "opening", "asking " .. e.to .. " to trade"
     Call(InitiateTrade, m.unit)
     C_Timer.After(LootMaster.TRADE_WAIT, function()
-        if trading and trading.id == id and not trading.shown then
+        if trading == mine then
             trading = nil
             e.state, e.note = "waiting", lastTradeError or "the trade did not open"
             Notify("queue")
@@ -1549,53 +2065,171 @@ function LootMaster.Trade(id)
 end
 
 function LootMaster.Drop(id)
-    if trading and trading.id == id then trading = nil end
-    local e = LootMaster.QueueRemove(queue, id)
+    local e = LootMaster.QueueGet(queue, id)
+    if not e then return false, "no such entry" end
+    if e.state == "giving" then return false, "the loot window is handing it over" end
+    if e.state == "opening" or e.state == "open" or e.state == "placed" then
+        return false, "close the trade first"
+    end
+    LootMaster.QueueRemove(queue, id)
     Notify("queue")
-    return e ~= nil
+    return true
+end
+
+-- Who the open trade is with: the "NPC" unit while a trade is up, else the name the trade
+-- window shows, whichever has the whole two-part name.
+local function TradePartner()
+    local first, second = Call(UnitName, "NPC")
+    local name = Name.Join(R(first), R(second))
+    if name and name:find(" ", 1, true) then return name end
+    local shown = R(Call(function() return TradeFrameRecipientNameText:GetText() end))
+    if type(shown) == "string" then
+        shown = Util.Trim((shown:gsub("[%(%)%*]", "")))
+        if shown ~= "" and (not name or shown:find(" ", 1, true)) then return shown end
+    end
+    return name
+end
+
+local function TradeLink(slot)
+    return R(Call(GetTradePlayerItemLink, slot))
+end
+
+-- The first trade slot of ours that is empty and not spoken for by an item on its way.
+local function FreeTradeSlot(t)
+    for slot = 1, LootMaster.TRADE_SLOTS do
+        local spoken = false
+        for _, at in pairs(t.placed) do if at == slot then spoken = true end end
+        if not spoken and TradeLink(slot) == nil then return slot end
+    end
+    return nil
+end
+
+local PlaceNext
+
+-- Looks at the trade a moment after the last item went in: what bounced back out is put in
+-- once more, then left to the looter's hand.
+local function CheckPlaced(t)
+    if openTrade ~= t then return end
+    local again = {}
+    for _, e in ipairs(t.entries) do
+        local slot = t.placed[e.id]
+        if slot then
+            if LootMaster.ItemId(TradeLink(slot)) == e.itemId then
+                e.state, e.note = "placed", "in the trade: press Trade"
+            elseif not t.retried then
+                t.placed[e.id] = nil
+                again[#again + 1] = e
+            else
+                e.note = "drag " .. (LootMaster.LinkName(e.link) or "the item") .. " into the trade yourself"
+            end
+        end
+    end
+    t.retried = true
+    Notify("queue")
+    if #again > 0 then
+        t.used = {}
+        PlaceNext(t, again, 1)
+    end
+end
+
+-- Puts list[i] into the trade, then the next a moment later: the client can throw items
+-- back out when they go in too fast.
+PlaceNext = function(t, list, i)
+    if openTrade ~= t then return end
+    local e = list[i]
+    if not e then
+        C_Timer.After(LootMaster.PLACE_CHECK, function() CheckPlaced(t) end)
+        return
+    end
+    local bag, slot, bind = FindTradable(e.itemId, t.used)
+    local to = bag and FreeTradeSlot(t)
+    if to then
+        t.used[bag .. ":" .. slot] = true
+        t.placed[e.id], t.bind[e.id] = to, bind
+        Call(ClearCursor)
+        Call(C_Container.PickupContainerItem, bag, slot)
+        Call(ClickTradeButton, to)
+        Call(ClearCursor)
+    elseif bag then
+        e.note = "the trade is full: trade again for this one"
+    else
+        e.note = slot == "bound" and "soulbound and past its trade time: it can't be traded" or "not in your bags"
+    end
+    C_Timer.After(LootMaster.PLACE_GAP, function() PlaceNext(t, list, i + 1) end)
 end
 
 local function OnTradeShow()
-    if not trading or Now() - trading.at > LootMaster.TRADE_WAIT then return end
-    local e = LootMaster.QueueGet(queue, trading.id)
-    if not e then trading = nil; return end
-    trading.shown = true
-    e.state = "open"
-    local bag, slot = FindInBags(e.itemId)
-    if bag then
-        Call(C_Container.PickupContainerItem, bag, slot)
-        Call(ClickTradeButton, 1)
-    end
-    -- Seen working (report 41); still checked, so a refusal says to drag it in.
-    C_Timer.After(LootMaster.PLACE_CHECK, function()
-        if LootMaster.ItemId(R(Call(GetTradePlayerItemLink, 1))) == e.itemId then
-            e.state, e.note = "placed", "in the trade: press Trade"
-        else
-            Call(ClearCursor)
-            e.note = "drag " .. (LootMaster.LinkName(e.link) or "the item") .. " into the trade yourself"
-        end
-        Notify("queue")
+    local asked = trading and LootMaster.QueueGet(queue, trading.id)
+    trading, openTrade = nil, nil
+    local partner = TradePartner()
+    local owed = LootMaster.OwedTo(queue, partner, members, asked, function(e)
+        return FindTradable(e.itemId) ~= nil
     end)
+    if asked and not LootMaster.TradeMatches(asked, partner, members) then
+        -- Only the winner's trade gets the item: it keeps waiting for the right one.
+        ns.Print(AMBER .. (partner and ("this trade is with " .. partner .. ", not " .. asked.to)
+            or "can't read who this trade is with") .. "; " .. (LootMaster.LinkName(asked.link) or "the item")
+            .. " was not put in (drag it in yourself if it is right)." .. CLOSE)
+        asked.state, asked.note = "waiting", "the trade was with someone else"
+        Notify("queue")
+    elseif asked and owed[1] ~= asked then
+        asked.state, asked.note = "waiting", "not in your bags, or no longer tradable"
+        Notify("queue")
+    end
+    if #owed == 0 then return end
+    lastTradeError = nil
+    local t = { partner = partner, entries = owed, before = {}, placed = {}, used = {}, bind = {}, at = Now() }
+    openTrade = t
+    for _, e in ipairs(owed) do
+        t.before[e.itemId] = t.before[e.itemId] or CountInBags(e.itemId)
+        e.state, e.note = "open", "putting it in the trade"
+    end
+    Notify("queue")
+    PlaceNext(t, owed, 1)
+end
+
+-- What the bags say once the trade has closed. waited: they were already given longer.
+local function SettleTrade(t, waited)
+    local after = {}
+    for id in pairs(t.before) do after[id] = CountInBags(id) end
+    local gone = LootMaster.TradeGone(t.entries, t.before, after)
+    -- The client said the trade went through but the bags have not caught up yet.
+    if next(gone) == nil and next(t.placed) ~= nil and lastTradeDone and lastTradeDone >= t.at and not waited then
+        C_Timer.After(1, function() SettleTrade(t, true) end)
+        return
+    end
+    for _, e in ipairs(t.entries) do
+        -- Taken off the queue meanwhile, or never put in: its own note already says why.
+        if LootMaster.QueueGet(queue, e.id) and (gone[e.id] or t.placed[e.id]) then
+            LootMaster.QueueClosed(e, not gone[e.id], lastTradeError)
+            if e.state ~= "done" and t.bind[e.id] == "window" then
+                e.note = e.note .. " (a soulbound item inside its trade time: not yet seen working on Forever)"
+            end
+        elseif e.state ~= "done" then
+            e.state = "waiting"
+        end
+    end
     Notify("queue")
 end
 
 local function OnTradeClosed()
-    if not (trading and trading.shown) then return end
-    local t = trading
-    trading = nil
-    C_Timer.After(0.5, function()
-        local e = LootMaster.QueueGet(queue, t.id)
-        if not e then return end
-        LootMaster.QueueClosed(e, CountInBags(e.itemId) >= t.before, lastTradeError)
-        if e.state ~= "done" and t.bind == "window" then
-            e.note = e.note .. " (a soulbound item inside its trade time: not yet seen working on Forever)"
-        end
-        Notify("queue")
-    end)
+    local t = openTrade
+    if not t then return end
+    openTrade = nil
+    C_Timer.After(LootMaster.CLOSE_CHECK, function() SettleTrade(t, false) end)
+end
+
+local function OnUIInfo(_, _, message)
+    local done = R(ERR_TRADE_COMPLETE)
+    if done and R(message) == done then lastTradeDone = Now() end
 end
 
 local function OnUIError(_, _, message)
-    if trading then lastTradeError = R(message) end
+    message = R(message)
+    if trading or openTrade then lastTradeError = message end
+    -- The game answers in the order it was asked, so an error belongs to the oldest.
+    local why = gives[1] and GiveError(message)
+    if why then GiveFailed(gives[1], why, true) end
 end
 
 --------------------------------------------------------------------------------
@@ -1618,7 +2252,9 @@ local function OnLootOpened()
         local itemId = LootMaster.ItemId(link)
         if itemId then
             local _, _, _, _, quality = Call(GetLootSlotInfo, slot)
-            seen[#seen + 1] = { slot = slot, itemId = itemId, link = link, quality = R(quality) }
+            local source = R(Call(GetLootSourceInfo, slot))
+            seen[#seen + 1] = { slot = slot, itemId = itemId, link = link, quality = R(quality),
+                source = type(source) == "string" and source or nil }
         end
     end
     -- Drops after a kill, in any loot mode: the loot table's in-game capture.
@@ -1638,27 +2274,46 @@ local function OnLootOpened()
     local method = MethodNow()
     if not (Grouped() and method.master and method.isMe) then return end
     local threshold = R(Call(GetLootThreshold)) or 2
-    local added = false
+    local listed = {}
     for _, d in ipairs(seen) do
-        if (d.quality or 0) >= threshold then
-            local known = false
-            for _, it in ipairs(items) do
-                if it.slot == d.slot and it.itemId == d.itemId and it.state ~= "awarded" then known = true end
+        if (d.quality or 0) >= threshold then listed[#listed + 1] = d end
+    end
+    local fresh = LootMaster.MatchDrops(items, listed)
+    for _, d in ipairs(fresh) do
+        local it = AddItem(d.itemId, d.link, d)
+        -- After a /reload, or once taken off the list, an owed item still on the corpse is that
+        -- debt, not a new item to give out. Debts the bags can pay are not on the corpse.
+        local owed = {}
+        for _, e in ipairs(queue.entries) do
+            if e.state == "waiting" and e.itemId == d.itemId and not (e.key and Find(e.key)) then
+                owed[#owed + 1] = e
             end
-            if not known then AddItem(d.itemId, d.link, d.slot); added = true end
+        end
+        if #owed > CountInBags(d.itemId) then
+            local e = owed[1]
+            e.key = it.key
+            it.state, it.awardedTo, it.how = "awarded", e.to, e.how
+            it.awardGuid, it.awardId = e.guid, e.awardId
         end
     end
-    if added then
-        Notify("items")
-        OpenWindow()
-    end
+    if #listed > 0 then Notify("items") end
+    if #fresh > 0 then OpenWindow() end
 end
 
+-- A slot emptied: the item we were handing over went, or the looter took it to trade later.
 local function OnLootSlotCleared(_, slot)
     slot = R(slot)
+    if slot == nil then return end
     for _, it in ipairs(items) do
-        if it.slot == slot then it.cleared = true end
+        if it.slot == slot then
+            it.slot, it.cleared = nil, true
+            if it.giving then
+                windowGave[#windowGave + 1] = { itemId = it.itemId, to = LootMaster.NameKey(it.awardedTo), at = Now() }
+                GiveDone(it)
+            end
+        end
     end
+    Notify("items")
 end
 
 local function OnLootClosed()
@@ -1678,6 +2333,13 @@ local function OnRoster()
         Notify("rolls")
     end
 end
+
+-- The client's events by name, for the cases that drive a whole hand-out headless.
+LootMaster.Handlers = {
+    LOOT_OPENED = OnLootOpened, LOOT_SLOT_CLEARED = OnLootSlotCleared, LOOT_CLOSED = OnLootClosed,
+    TRADE_SHOW = OnTradeShow, TRADE_CLOSED = OnTradeClosed, UI_ERROR_MESSAGE = OnUIError,
+    UI_INFO_MESSAGE = OnUIInfo, CHAT_MSG_LOOT = OnLootLine, GROUP_ROSTER_UPDATE = OnRoster,
+}
 
 function LootMaster.Listen(key, fn) listeners[key] = fn end
 function LootMaster.Unlisten(key) listeners[key] = nil end
@@ -1719,6 +2381,7 @@ ns.OnReady("lootmaster", function()
     comm:On("lr", OnRollStart)
     comm:On("lx", OnRollEnd)
     comm:On("lw", OnAward)
+    comm:On("lu", OnUndo)
     comm:On("cs", OnCouncilStart)
     comm:On("ca", OnCouncilAnswer)
     comm:On("cv", OnCouncilVote)
@@ -1737,6 +2400,12 @@ ns.OnReady("lootmaster", function()
     On("TRADE_SHOW", OnTradeShow)
     On("TRADE_CLOSED", OnTradeClosed)
     On("UI_ERROR_MESSAGE", OnUIError)
+    On("UI_INFO_MESSAGE", OnUIInfo)
+    On("CHAT_MSG_LOOT", OnLootLine)
+    On("PARTY_LOOT_METHOD_CHANGED", function() Notify("items") end)
     Restrict.OnChange(function() RunHeld() end)
+    queue = LootMaster.RestoreQueue(ns.cdb and ns.cdb.lootQueue, ServerNow())
+    restored = true
+    PersistQueue()
     ReadMembers()
 end)

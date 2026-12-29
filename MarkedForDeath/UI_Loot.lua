@@ -197,7 +197,9 @@ function UILoot.HistoryRows(history, items, filter, dateText, ageText)
             local item = (items or {})[a.itemId]
             local row = { at = a.at, when = ageText(a.at), exact = dateText(a.at),
                 raid = n.instanceName or tostring(n.instanceId), itemId = a.itemId, item = item,
-                winner = a.winner and a.winner.name or "?", how = UILoot.HowText(a) }
+                winner = a.winner and a.winner.name or "?", how = UILoot.HowText(a), undone = a.undone ~= nil }
+            -- An undone award stays in the list (the audit trail), marked.
+            if row.undone then row.how = "undone (" .. row.how .. ")" end
             local hay = table.concat({ row.when, row.exact, row.raid, (UILoot.ItemText(a.itemId, item)), row.winner },
                 " "):lower()
             if needle == "" or hay:find(needle, 1, true) then
@@ -706,7 +708,7 @@ local function BuildLists(width, height)
             { key = "raid", label = "Raid", width = 120, text = function(r) return r.raid, "textDim" end },
             { key = "item", label = "Item", text = function(r) return UILoot.QualityName(r.itemId, r.item) end },
             { key = "winner", label = "To", width = 130 },
-            { key = "how", label = "How", width = 150, text = function(r) return r.how, "textDim" end },
+            { key = "how", label = "How", width = 150, text = function(r) return r.how, r.undone and "textDisabled" or "textDim" end },
         },
         tooltip = function(tip, r)
             ItemTooltip(tip, r.itemId, r.item, { "To " .. r.winner .. ": " .. r.how, r.exact .. ", " .. r.raid })

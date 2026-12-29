@@ -7,8 +7,9 @@ Docs/forever/specs/2026-11-10-mfd-roster-design.md ("The apply run", "Size choic
 When the group turns into a raid and the player leads, a popup asks which roster to use
 tonight (10, 20 or 40). With one chosen, each run reads the raid, asks Roster.Diff what is
 still wrong, and issues the first step not yet refused. It then waits for the client:
-the next roster event re-reads, and a 3 second timer re-reads when none comes (loot
-changes have no event MFD registers: PARTY_LOOT_METHOD_CHANGED is unprobed here). A step still needed after 3 tries is reported refused once and skipped until the
+the next roster or loot method event re-reads, and a 3 second timer re-reads when none
+comes. Master loot always goes to the raid leader (the only one the game takes), so a leader
+who is handed the raid part way through is asked for a roster too. A step still needed after 3 tries is reported refused once and skipped until the
 plan or the size changes. Each step that lands says so in one line.
 
 Leader only, out of combat only: in combat the run holds, says so once, and goes on when
@@ -59,7 +60,7 @@ function RosterApply.Describe(step)
     local kind = step.kind
     if kind == "assist" then return "promote " .. step.name .. " to assistant" end
     if kind == "tank" then return "make " .. step.name .. " a Main Tank" end
-    if kind == "loot" then return "make " .. step.name .. " master looter" end
+    if kind == "loot" then return "set master loot to the raid leader, " .. step.name end
     if kind == "threshold" then return "set the loot threshold to " .. (THRESHOLD_NAME[step.value] or tostring(step.value)) end
     if kind == "move" then return "move " .. step.name .. " to group " .. step.group end
     if kind == "swap" then
@@ -156,6 +157,11 @@ function RosterApply.ReadRaid()
         method, raidIndex = R(method), R(raidIndex)
         raid.lootMethod = (method ~= nil and method == Enum.LootMethod.Masterlooter) and "master" or "other"
         raid.looterIndex = raidIndex
+        if raidIndex == nil then
+            for _, m in ipairs(raid.members) do
+                if m.isML then raid.looterIndex = m.index end
+            end
+        end
     end
     raid.threshold = R(Call(GetLootThreshold))
     return raid
@@ -169,6 +175,7 @@ local KEY = "rosterapply"
 local tracker = RosterApply.NewTracker()
 local tonight = nil         -- "10" | "20" | "40" | false | nil
 local wasRaid = false
+local wasLeader = false     -- led the raid at the last roster event
 local held = false          -- a run was held for combat
 local notesSaid = {}        -- note text -> true, this group
 local placed = {}           -- name key -> true once seen in their planned group, this group
@@ -225,6 +232,22 @@ local function FilterGroupSteps(steps, watcher, now)
     return out, waiting
 end
 
+-- steps without the loot step, and whether anything now waits. Pure.
+function RosterApply.WithoutLoot(steps, waiting)
+    local out = {}
+    for _, step in ipairs(steps) do
+        if step.kind == "loot" then waiting = true else out[#out + 1] = step end
+    end
+    return out, waiting
+end
+
+local function AnyoneFighting(raid)
+    for _, m in ipairs(raid.members) do
+        if R(Call(UnitAffectingCombat, "raid" .. m.index)) == true then return true end
+    end
+    return false
+end
+
 -- Players seen in their planned group count as placed; a drift that fixed itself is forgotten.
 local function MarkPlaced(r, raid)
     local want = {}
@@ -263,6 +286,10 @@ function RosterApply.Run(reason)
         if not notesSaid[note] then notesSaid[note] = true; ns.Print(note .. ".") end
     end
     local allowed, waiting = FilterGroupSteps(steps, s.watcher ~= false, now)
+    -- The client refuses a loot method while anyone in the raid is fighting: wait, not try.
+    if AnyoneFighting(raid) then
+        allowed, waiting = RosterApply.WithoutLoot(allowed, waiting)
+    end
     local step, report = tracker:Next(allowed, now)
     if report then ns.Print(report) end
     if step then
@@ -370,15 +397,18 @@ local function OnRoster()
     local inGroup = Call(IsInGroup) == true
     if not inGroup then
         if wasRaid or tonight ~= nil then ForgetGroup() end
-        wasRaid = false
+        wasRaid, wasLeader = false, false
         if popup then popup:Hide() end
         return
     end
-    if inRaid and not wasRaid and Leader() and tonight == nil then
+    -- Asked when the raid forms, and when lead is passed to this player: master loot follows
+    -- the leader, so whoever gives out loot takes lead part way through a night.
+    local leads = inRaid and Leader()
+    if leads and not wasLeader and tonight == nil then
         local s = Settings()
         if s and s.apply ~= false then RosterApply.ShowPopup(nil) end
     end
-    wasRaid = inRaid
+    wasRaid, wasLeader = inRaid, leads
     if settling then return end
     settling = true
     C_Timer.After(RosterApply.SETTLE, function()
@@ -499,7 +529,13 @@ end, "team [10|20|40] [team id, name or none]")
 ns.OnReady("rosterapply", function()
     if IC_HEADLESS then return end
     wasRaid = Call(IsInRaid) == true
+    wasLeader = wasRaid and Leader()
     ns.Events.On("GROUP_ROSTER_UPDATE", KEY, OnRoster)
     ns.Events.On("PLAYER_REGEN_ENABLED", KEY, OnCombatEnd)
     ns.Events.On("PLAYER_ENTERING_WORLD", KEY, OnZone)
+    -- Not probed here, though other addons use it on this client; without it the 3 second
+    -- timer re-reads as before.
+    pcall(ns.Events.On, "PARTY_LOOT_METHOD_CHANGED", KEY, function()
+        if tonight then Schedule(RosterApply.SETTLE, "loot method") end
+    end)
 end)

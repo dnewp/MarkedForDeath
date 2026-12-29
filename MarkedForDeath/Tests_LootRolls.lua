@@ -38,8 +38,10 @@ T.Case("LootRolls.Add: types by range, first roll only, late and wrong rolls ref
     T.Eq(why, "reroll", "a second roll is a reroll")
     ok, why = LootRolls.Add(s, Roll("Bo", 50, 50), Member("Bo"), true, 1003)
     T.Eq(why, "wrong range", "/roll 50 is not a loot roll")
-    ok, why = LootRolls.Add(s, Roll("Cy", 99, 99), Member("Cy"), true, 1021)
+    ok, why = LootRolls.Add(s, Roll("Cy", 99, 99), Member("Cy"), true, 1021.5)
     T.Eq(why, "late", "after the window closes")
+    T.True(LootRolls.Add(LootRolls.New(100, {}, 20, 1000), Roll("Cy", 99, 99), Member("Cy"), true, 1020.8),
+        "a line that lands within the second after still counts")
     ok, why = LootRolls.Add(s, Roll("Dee", 10, 98), nil, true, 1004)
     T.Eq(why, "not in raid", "a stranger's roll")
     local rank = LootRolls.Ranking(s)

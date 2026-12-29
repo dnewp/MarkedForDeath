@@ -6,8 +6,9 @@ UI_LootMaster: the master looter's window, and the council member's view of it.
   Top left    the items: each marked Roll or Council, with where it stands.
   Top right   the item shown, its buttons, and the roll table (best first) or the council's
               answers (council members only).
-  Bottom      the trade queue: click a row to open the trade with the item placed; the
-              looter presses Trade, because MFD never accepts a trade.
+  Bottom      the trade queue: click a row to open the trade with the item placed (or to
+              give it from the loot window while that is open); the looter presses Trade,
+              because MFD never accepts a trade.
 
 A council member who is not the looter sees the session's items and the answers, with a
 Vote button and no give-out buttons. Card opens the loot card (UI_LootCard): beside Vote
@@ -196,6 +197,8 @@ local function BuildButtons(f)
         WithItem(function(it) GiveMenu(f.give, it) end))
     f.remove = Button(f, "Remove", 70, "Takes it off this list. Nothing is given.",
         WithItem(function(it) Say(LM.Remove(it.key)) end), "flat")
+    f.undo = Button(f, "Undo", 70, "Takes back the award on this item (a misclick): the winner is off the prio cross-off, the trade is dropped, and it can be given again. The history row stays, marked undone.",
+        WithItem(function(it) Say(LM.Undo(it.key)) end), "flat")
     f.vote = Button(f, "Vote", 70, "Your council vote for the row you picked. Voting again moves it.",
         WithItem(function(it)
             if not ui.row then ns.Print("pick a row to vote for.") return end
@@ -215,6 +218,13 @@ local function BuildButtons(f)
     f.remove:SetPoint("LEFT", f.give, "RIGHT", 6, 0)
     f.vote:SetPoint("LEFT", f.remove, "RIGHT", 6, 0)
     f.card:SetPoint("LEFT", f.lockbox, "RIGHT", 6, 0)
+    -- Offsets from the frame's left edge, x0 = 258. Row 1 ends at 602 (Start 70, Mode 90, Reroll 90,
+    -- Lockbox 76, gaps 6) and Card at 668, so Undo does not fit there. Row 2 (Award 70, Enchanter 84,
+    -- Give 84, Remove 70, gaps 6) ends at 584 and Undo takes Vote's slot, 590 to 660, inside the
+    -- 690 content edge. Refresh shows Undo only for an awarded item and Vote (looter view) only
+    -- for one that is not, so the two never share the slot.
+    -- No third row: row 2 ends at 112 and the lists start at listTop 120.
+    f.undo:SetPoint("LEFT", f.remove, "RIGHT", 6, 0)
     f.giveOut = { f.start, f.mode, f.reroll, f.lockbox, f.award, f.enchanter, f.give, f.remove }
 end
 
@@ -256,7 +266,7 @@ local function BuildLists(f)
             if it.boss then extra[#extra + 1] = "From " .. tostring(it.boss.name) end
             ns.UILootPopup.ItemTip(tip, it.itemId, it.link, extra)
         end,
-        empty = "No items. Loot a boss as master looter, or /mfd lootadd [item].",
+        empty = "No items. Loot a boss as raid leader, or /mfd lootadd [item].",
     })
     f.items:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -40)
 
@@ -300,7 +310,7 @@ local function BuildLists(f)
             { key = "to", label = "To", width = 130, text = function(e) return e.to, "text" end },
             { key = "item", label = "Item", text = function(e) return ns.UILootPopup.ItemName(e.itemId, e.link), "text" end },
             { key = "note", label = "", width = 300, text = function(e)
-                if e.state == "done" then return "traded", "textDim" end
+                if e.state == "done" then return e.note ~= "" and e.note or "traded", "textDim" end
                 if e.note and e.note ~= "" then return e.note, e.state == "placed" and "good" or "warn" end
                 return "click to trade", "textDim"
             end },
@@ -309,7 +319,7 @@ local function BuildLists(f)
             if button == "RightButton" then
                 W.Menu(f.queue, { { title = e.to },
                     { text = "Open the trade", onClick = function() Say(LM.Trade(e.id)) end },
-                    { text = "Take off the queue", onClick = function() LM.Drop(e.id) end } })
+                    { text = "Take off the queue", onClick = function() Say(LM.Drop(e.id)) end } })
                 return
             end
             if e.state == "done" then LM.Drop(e.id) return end
@@ -317,10 +327,15 @@ local function BuildLists(f)
         end,
         tooltip = function(tip, e)
             tip:AddLine(e.to)
-            ns.UILootPopup.ItemTip(tip, e.itemId, e.link, {
-                "Click: open the trade with the item placed. You press Trade.",
+            local extra = {
+                "Click: open the trade with everything they are owed put in. You press Trade.",
+                "If they open the trade with you, it is put in too.",
+                "While the boss's loot is open, a click gives it from there instead.",
                 "Right-click: take it off the queue.",
-            })
+            }
+            -- The note's column is one line: the whole of it is here.
+            if e.note and e.note ~= "" then table.insert(extra, 1, e.note) end
+            ns.UILootPopup.ItemTip(tip, e.itemId, e.link, extra)
         end,
         empty = "Nothing to trade. Items the loot window can't hand over wait here.",
     })
@@ -369,7 +384,9 @@ Refresh = function()
     local rows, kind = Rows(it)
     if not it or ui.rowItem ~= it.key then ui.row, ui.rowItem = nil, nil end
     local voting = kind == "council" and (member or (council ~= nil and council.mine == true))
-    frame.vote:SetShown(voting)
+    local awarded = it ~= nil and it.state == "awarded"
+    frame.vote:SetShown(voting and not (not member and awarded))
+    frame.undo:SetShown(not member and awarded)
     frame.card:SetShown(voting)
     frame.vote:ClearAllPoints()
     frame.card:ClearAllPoints()

@@ -28,8 +28,11 @@ local LootCouncil = ns.LootCouncil
 LootCouncil.ANSWERS = { "BIS", "MS", "OS", "Pass" }
 local RANK = { BIS = 3, MS = 2, OS = 1, Pass = 0 }
 
+local Name = LibStub("LibICName-1.0")
+
+-- One key for every spelling of a player: "Sam-Oak", "sam oak" and a realm on the end.
 local function Key(name)
-    return type(name) == "string" and name:lower() or ""
+    return Name.Key(name) or ""
 end
 
 function LootCouncil.New(items, seconds, now, council)
@@ -54,9 +57,9 @@ function LootCouncil.Answer(session, who, itemId, answer, note, equipped, now)
     if now > session.closes then return false, "closed" end
     if not session.items[itemId] then return false, "not in this session" end
     if RANK[answer] == nil then return false, "not an answer" end
-    local prev = session.answers[itemId][who]
+    local prev = session.answers[itemId][Key(who)]
     session.order = session.order + 1
-    session.answers[itemId][who] = { answer = answer, note = note or "", equipped = equipped,
+    session.answers[itemId][Key(who)] = { who = who, answer = answer, note = note or "", equipped = equipped,
         first = prev and prev.first or session.order }
     return true
 end
@@ -64,10 +67,10 @@ end
 function LootCouncil.Vote(session, voter, itemId, candidate, allowSelf)
     if not session.council[Key(voter)] then return false, "not on the council" end
     if not session.items[itemId] then return false, "not in this session" end
-    local a = session.answers[itemId][candidate]
+    local a = session.answers[itemId][Key(candidate)]
     if not a or a.answer == "Pass" then return false, "did not answer" end
     if not allowSelf and Key(voter) == Key(candidate) then return false, "no voting for yourself" end
-    session.votes[itemId][Key(voter)] = { voter = voter, candidate = candidate }
+    session.votes[itemId][Key(voter)] = { voter = voter, candidate = Key(candidate) }
     return true
 end
 
@@ -79,12 +82,13 @@ function LootCouncil.Rows(session, itemId, lootSince)
         table.insert(voters[v.candidate], v.voter)
     end
     local out = {}
-    for who, a in pairs(session.answers[itemId] or {}) do
+    for key, a in pairs(session.answers[itemId] or {}) do
+        local who = a.who
         if a.answer ~= "Pass" then
-            local names = voters[who] or {}
+            local names = voters[key] or {}
             table.sort(names)
             out[#out + 1] = { who = who, answer = a.answer, note = a.note, equipped = a.equipped,
-                votes = counts[who] or 0, voters = names, first = a.first,
+                votes = counts[key] or 0, voters = names, first = a.first,
                 tonight = lootSince and lootSince(who) or nil }
         end
     end

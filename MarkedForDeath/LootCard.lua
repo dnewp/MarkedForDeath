@@ -30,6 +30,8 @@ read goes through GuildData, and the inbox tables are read only (nothing is writ
         unknown; else pct = floor((new - old) / old * 100 + 0.5), by = "ilvl"
     LootCard.Cross(store, phaseId, teamId, itemId, guid, at)
         store = db.prioCrossed[phaseId][teamId][itemId][guid] = at; kept, append-only, small
+    LootCard.Uncross(store, phaseId, teamId, itemId, guid) -> true when the guid was crossed and is not now
+        (an undone award; the mirror of Cross)
     LootCard.Crossed(store, phaseId, teamId, itemId) -> { [guid] = at }   read only; ctx.crossed
     LootCard.Why(row, teamId, phaseId) -> { prio = { place, teamId, phase }|nil,
         council = { answer, votes, voters }|nil }   what an award keeps of the winner's card row
@@ -181,6 +183,13 @@ function LootCard.Cross(store, phaseId, teamId, itemId, guid, at)
     store[phaseId][teamId][itemId] = store[phaseId][teamId][itemId] or {}
     local t = store[phaseId][teamId][itemId]
     t[guid] = t[guid] or at
+    return true
+end
+
+function LootCard.Uncross(store, phaseId, teamId, itemId, guid)
+    local t = LootCard.Crossed(store, phaseId, teamId, itemId)
+    if guid == nil or t[guid] == nil then return false end
+    t[guid] = nil
     return true
 end
 

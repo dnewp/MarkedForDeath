@@ -104,6 +104,9 @@ Schema.CharDefaults = {
     -- Stats.lua: stat snapshots, oldest dropped past 3000. Layout in Docs/forever/MarkedForDeath.md.
     -- RaidStats.lua and Inspect.lua add raid (3000), estimates (1000) and inspectLog (500).
     stats = { version = 1, snapshots = {}, spellNames = {}, raid = {}, estimates = {}, inspectLog = {} },
+    -- LootMaster.lua: items this character owes to winners, { n, entries }; entries older than
+    -- two hours are dropped on load (the trade window).
+    lootQueue = {},
 }
 
 Schema.migrations = {}

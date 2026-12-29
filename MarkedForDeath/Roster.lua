@@ -4,14 +4,20 @@ local addonName, ns = ...
 Roster: a raid's setup plan and what it takes to get there. Pure: no client call, ever.
 Design: Docs/forever/specs/2026-11-10-mfd-roster-design.md.
 
-A roster is one of three, by raid size ("10", "20", "40"), and names who loots, the loot
-threshold, the assistants, the Main Tanks and each player's group:
+A roster is one of three, by raid size ("10", "20", "40"), and says whether to set master
+loot, the loot threshold, the assistants, the Main Tanks and each player's group:
 
-    { lootMaster = "Arlyn Stone" | nil, lootThreshold = "uncommon" | "rare" | "epic",
+    { lootMaster = "Raid leader" | nil, lootThreshold = "uncommon" | "rare" | "epic",
       assists = { names }, tanks = { names }, groups = { { names, at most 5 } x 8 },
       enchanter = name | nil, lootMode = "roll" | "council",
       council = { names }, councilRanks = { guild rank indexes },
       teamId = whole number >= 1 | nil, teamName = text | nil }
+
+lootMaster set means "use master loot"; nil leaves the loot method alone. The game lets only
+the raid leader be master looter (Dillon, 2026-12-29), so Diff always sets it on the leader.
+The field stays a name because plan files and older rosters hold one: Roster.LEADER is what
+MFD writes now, and any other name is read as "master loot, please" with a note that it
+cannot go to them.
 
 enchanter, lootMode, council and councilRanks are the loot design's additions
 (Docs/forever/specs/2026-11-10-mfd-loot-design.md): who "Send to enchanter" gives to, the
@@ -31,6 +37,7 @@ NameKey (LibICName), so case, spacing, "First-Surname" and a "-Realm" suffix nev
     Roster.Empty()                  a new empty roster
     Roster.Check(r)                 a checked copy, or nil and why
     Roster.IsEmpty(r)               nobody and nothing named
+    Roster.LootByLeader(r)          master loot is on, with no older name in the field
     Roster.SizeFor(maxPlayers)      the roster an instance of that size uses, or nil
     Roster.TeamFor(db, maxPlayers)  teamId, teamName of that roster, or nil
     Roster.ParseTeamArgs(text)      /mfd team's words: { kind = list | none | id | name, ... }, or nil
@@ -56,6 +63,7 @@ Roster.THRESHOLD = { uncommon = 2, rare = 3, epic = 4 }
 Roster.DEFAULT_THRESHOLD = "rare"
 Roster.LOOT_MODES = { roll = true, council = true }
 Roster.DEFAULT_LOOT_MODE = "roll"
+Roster.LEADER = "Raid leader"   -- lootMaster as MFD writes it
 Roster.MAX_RANK = 9         -- guild rank indexes run 0 (guild master) to 9
 
 local THRESHOLD_NAME = { [2] = "uncommon", [3] = "rare", [4] = "epic" }
@@ -166,6 +174,11 @@ function Roster.Check(r)
         out.groups[g] = names
     end
     return out
+end
+
+-- Whether the roster's master loot goes to whoever leads, with no older name kept in it.
+function Roster.LootByLeader(r)
+    return type(r) == "table" and Roster.NameKey(r.lootMaster) == Roster.NameKey(Roster.LEADER)
 end
 
 function Roster.IsEmpty(r)
@@ -295,6 +308,13 @@ local function GroupSteps(r, raid, steps)
     end
 end
 
+local function Leader(raid)
+    for _, m in ipairs(raid.members or {}) do
+        if m.rank == 2 then return m end
+    end
+    return nil
+end
+
 function Roster.Diff(r, raid, opts)
     local steps, notes = {}, {}
     opts = opts or {}
@@ -314,13 +334,19 @@ function Roster.Diff(r, raid, opts)
             steps[#steps + 1] = { kind = "tank", index = m.index, name = m.name }
         end
     end
-    local looterKey = Roster.NameKey(r.lootMaster)
-    if looterKey then
-        local m = here[looterKey]
-        if not m then
-            notes[#notes + 1] = "waiting for " .. r.lootMaster .. " to join before setting master loot"
-        elseif raid.lootMethod ~= "master" or raid.looterIndex ~= m.index then
-            steps[#steps + 1] = { kind = "loot", index = m.index, name = m.name, method = "master" }
+    if Roster.NameKey(r.lootMaster) then
+        -- The game takes only the raid leader as master looter, so a name here says that the
+        -- roster wants master loot, never who gets it.
+        local leader = Leader(raid)
+        if leader then
+            if raid.lootMethod ~= "master" or raid.looterIndex ~= leader.index then
+                steps[#steps + 1] = { kind = "loot", index = leader.index, name = leader.name, method = "master" }
+            end
+            if not Roster.LootByLeader(r) and Roster.NameKey(r.lootMaster) ~= Roster.NameKey(leader.name) then
+                notes[#notes + 1] = "the game only lets the raid leader be master looter, so master loot goes to "
+                    .. leader.name .. ", not " .. r.lootMaster .. ". To have " .. r.lootMaster
+                    .. " give out loot, pass them raid lead"
+            end
         end
     end
     local want = Roster.THRESHOLD[r.lootThreshold or Roster.DEFAULT_THRESHOLD]
@@ -346,11 +372,9 @@ function Roster.Snapshot(raid)
             if g and #g < Roster.GROUP_SIZE then g[#g + 1] = m.name end
             if m.rank == 1 then r.assists[#r.assists + 1] = m.name end
             if m.mainTank == true then r.tanks[#r.tanks + 1] = m.name end
-            if m.isML == true or (raid.lootMethod == "master" and raid.looterIndex == m.index) then
-                r.lootMaster = r.lootMaster or m.name
-            end
         end
     end
+    if raid and raid.lootMethod == "master" then r.lootMaster = Roster.LEADER end
     r.lootThreshold = THRESHOLD_NAME[raid and raid.threshold] or Roster.DEFAULT_THRESHOLD
     return r
 end

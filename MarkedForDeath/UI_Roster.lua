@@ -18,7 +18,7 @@ IC_HEADLESS. The pure helpers below have cases in Tests_UI.lua.
 Layout (px from the page's top). The smallest page the window gives is 664 by 414, and
 everything ends by 400:
     8     toolbar: roster size, tonight, Save, Revert, Save raid, Apply now, Export
-    40    looter, threshold and the Loot... button (enchanter, loot mode, council: a dialog,
+    40    master loot on or off, threshold and the Loot... button (enchanter, loot mode, council: a dialog,
           saved with the roster's Save)
     66    assists and tanks
     92    groups 1 to 4, each a heading and five name boxes of 20 px (116 high)
@@ -56,13 +56,13 @@ function UIRoster.Ranks(text)
     return out
 end
 
--- fields: { looter = text, threshold = "rare", assists = text, tanks = text,
+-- fields: { masterLoot = bool, threshold = "rare", assists = text, tanks = text,
 -- groups = { { five texts } x 8 }, enchanter = text, lootMode = "roll" | "council",
 -- council = text, ranks = text, teamId, teamName }.
 function UIRoster.FromFields(fields)
     fields = fields or {}
     local r = {
-        lootMaster = fields.looter,
+        lootMaster = fields.masterLoot and Roster.LEADER or nil,
         lootThreshold = fields.threshold or Roster.DEFAULT_THRESHOLD,
         assists = UIRoster.Split(fields.assists),
         tanks = UIRoster.Split(fields.tanks),
@@ -73,7 +73,6 @@ function UIRoster.FromFields(fields)
         teamId = fields.teamId, teamName = fields.teamName,   -- not on the page: carried from the saved roster
         groups = {},
     }
-    if type(r.lootMaster) == "string" and Util.Trim(r.lootMaster) == "" then r.lootMaster = nil end
     if type(r.enchanter) == "string" and Util.Trim(r.enchanter) == "" then r.enchanter = nil end
     for g = 1, Roster.GROUPS do
         local names = {}
@@ -242,7 +241,7 @@ end
 -- The boxes' text as FromFields wants it.
 local function Fields()
     local f = {
-        looter = controls.looter:GetText(), threshold = controls.threshold:GetValue(),
+        masterLoot = controls.masterLoot:GetChecked(), threshold = controls.threshold:GetValue(),
         assists = controls.assists:GetText(), tanks = controls.tanks:GetText(), groups = {},
         enchanter = controls.loot.enchanter, lootMode = controls.loot.lootMode,
         council = controls.loot.council, ranks = controls.loot.ranks,
@@ -267,7 +266,7 @@ local function Fill(r)
         council = table.concat(r.council or {}, ", "), ranks = table.concat(r.councilRanks or {}, ", ") }
     if controls.lootDialog then controls.lootDialog:Hide() end
     if controls.lootButton then controls.lootButton:SetLabel(LootButtonText()) end
-    controls.looter:SetText(r.lootMaster or "")
+    controls.masterLoot:SetChecked(Roster.NameKey(r.lootMaster) ~= nil)
     controls.threshold:SetValue(r.lootThreshold or Roster.DEFAULT_THRESHOLD)
     controls.assists:SetText(table.concat(r.assists or {}, ", "))
     controls.tanks:SetText(table.concat(r.tanks or {}, ", "))
@@ -458,7 +457,7 @@ local function BuildToolbar(width)
         Fill(ns.db.rosters[editing]); Status("Back to the saved " .. editing .. " roster.")
     end, "Revert", "Drop the changes since the last save.")
     controls.snap = Button("Save raid", 76, x + 124, 8, SaveCurrentRaid, "Save current raid as roster",
-        "The raid as it stands (groups, assistants, Main Tanks, master looter, threshold) becomes this roster.")
+        "The raid as it stands (groups, assistants, Main Tanks, master loot, threshold) becomes this roster.")
     controls.applyNow = Button("Apply now", 76, x + 204, 8, function()
         if ns.RosterApply.Tonight() ~= editing then ns.RosterApply.Choose(editing) else
             pcall(ns.RosterApply.Run, "by hand")
@@ -538,10 +537,11 @@ end
 
 local function BuildFields(width)
     local list = controls.editOnly
-    list[#list + 1] = Label("Master looter", PAD, TOP_FIELDS)
-    controls.looter = Box(170, PAD + 86, TOP_FIELDS, "Master looter",
-        "The full name as the game shows it. Master loot goes to them once they are in the raid.")
-    list[#list + 1] = controls.looter
+    local box, label = Tick("Master loot to the raid leader", PAD, TOP_FIELDS, MarkDirty,
+        "Master loot", "Sets master loot when this roster is applied. The game only lets the raid leader be",
+        "master looter: to have someone else give out loot, pass them raid lead. Off: the loot method is left alone.")
+    controls.masterLoot = box
+    list[#list + 1], list[#list + 2] = box, label
     list[#list + 1] = Label("Loot threshold", PAD + 270, TOP_FIELDS)
     controls.threshold = W.Choice(page, 140, 20, { choices = THRESHOLDS, value = "rare", onChange = MarkDirty })
     controls.threshold:SetPoint("TOPLEFT", page, "TOPLEFT", PAD + 360, -TOP_FIELDS)
@@ -679,7 +679,7 @@ end
 local function DropFocus()
     if not controls.slots then return end
     for _, row in ipairs(controls.slots) do for _, e in ipairs(row) do e:ClearFocus() end end
-    controls.looter:ClearFocus(); controls.assists:ClearFocus(); controls.tanks:ClearFocus()
+    controls.assists:ClearFocus(); controls.tanks:ClearFocus()
     controls.keyword:ClearFocus()
     if controls.area and controls.area.edit then controls.area.edit:ClearFocus() end
 end

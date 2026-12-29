@@ -658,10 +658,11 @@ T.Case("UIRoster.FromFields: commas split names, a name in two groups is refused
     local groups = {}
     for g = 1, 8 do groups[g] = { "", "", "", "", "" } end
     groups[2][1] = "Two Guy"
-    local r = UIRoster.FromFields({ looter = " ", threshold = "epic", assists = "A B, C D", tanks = "", groups = groups })
+    local r = UIRoster.FromFields({ masterLoot = false, threshold = "epic", assists = "A B, C D", tanks = "", groups = groups })
     T.True(r ~= nil, "a good roster")
     T.Eq(#r.assists, 2, "two assistants")
-    T.Eq(r.lootMaster, nil, "a blank looter is none")
+    T.Eq(r.lootMaster, nil, "master loot off")
+    T.Eq(UIRoster.FromFields({ masterLoot = true }).lootMaster, ns.Roster.LEADER, "on: to the raid leader")
     T.Eq(r.groups[2][1], "Two Guy", "group 2")
     groups[5][3] = "two guy"
     local bad, why = UIRoster.FromFields({ groups = groups })
