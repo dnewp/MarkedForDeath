@@ -111,9 +111,9 @@ end
 
 local function BuildRoll()
     local p = W.Panel(UIParent, { name = UILootPopup.ROLL_NAME, width = 300, height = 112, strata = "DIALOG",
-        movable = true, onMoved = SavePlace("rollPopup") })
+        movable = true, art = "window", onMoved = SavePlace("rollPopup") })
     Place(p, "rollPopup", -200)
-    local title = W.Label(p, "Roll for loot", { font = "title" })
+    local title = W.Label(p, "Roll for loot", { font = "title", color = "accent" })
     title:SetPoint("TOPLEFT", p, "TOPLEFT", 10, -10)
     p.title = title
     p.timer = W.Label(p, "", { color = "textDim" })
@@ -213,9 +213,9 @@ end
 
 local function BuildCouncil()
     local p = W.Panel(UIParent, { name = UILootPopup.COUNCIL_NAME, width = 520, height = TOP_H + BOTTOM_H + ROW_H,
-        strata = "DIALOG", movable = true, onMoved = SavePlace("councilPopup") })
+        strata = "DIALOG", movable = true, art = "window", onMoved = SavePlace("councilPopup") })
     Place(p, "councilPopup", -160)
-    local title = W.Label(p, "Loot council: what do you want?", { font = "title" })
+    local title = W.Label(p, "Loot council: what do you want?", { font = "title", color = "accent" })
     title:SetPoint("TOPLEFT", p, "TOPLEFT", 10, -10)
     p.timer = W.Label(p, "", { color = "textDim" })
     p.timer:SetPoint("TOPRIGHT", p, "TOPRIGHT", -10, -12)

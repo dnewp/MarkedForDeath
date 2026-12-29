@@ -243,6 +243,7 @@ local function BuildTab(parent)
         "Same as the Deaths tab's Announce and /mfd announce.")
 
     -- Lane B's bar: everything left of Announce on the toolbar row.
+    controls.announce, controls.floatButton = announce, float
     controls.bar = CreateFrame("Frame", nil, page)
     controls.bar:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
     controls.bar:SetPoint("RIGHT", announce, "LEFT", -10, 0)
@@ -317,6 +318,7 @@ local function BuildFloat()
     local h = FLOAT_TITLE + 22 + listH + 8
     local p = W.Panel(UIParent, {
         name = FLOAT_NAME, width = FLOAT_W, height = h, strata = "MEDIUM", movable = true,
+        art = "window",
         onMoved = function(self)
             local fx, fy = W.GetPlace(self)
             if fx then
@@ -327,15 +329,14 @@ local function BuildFloat()
     })
     p:SetToplevel(true)
     p:Hide()
-    local bar = W.Panel(p, { height = FLOAT_TITLE, role = "raised", edge = false })
+    local bar = W.Panel(p, { height = FLOAT_TITLE, role = "raised", edge = false, art = "title" })
     bar:SetPoint("TOPLEFT", p, "TOPLEFT", 1, -1)
     bar:SetPoint("TOPRIGHT", p, "TOPRIGHT", -1, -1)
     W.DragHandle(bar, p)
     local title = W.Label(bar, "Assignments", { font = "title", color = "accent" })
     title:SetPoint("LEFT", bar, "LEFT", 8, 0)
-    local close = W.Button(bar, "x", 20, 18, { kind = "flat", onClick = function() UIA.Toggle() end })
+    local close = W.CloseButton(bar, function() UIA.Toggle() end)
     close:SetPoint("RIGHT", bar, "RIGHT", -3, 0)
-    W.Tooltip(close, function(tip) tip:AddLine("Close") end)
 
     controls.floatSource = W.Label(p, "", { font = "small" })
     controls.floatSource:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -(FLOAT_TITLE + 6))
@@ -388,6 +389,7 @@ ns.AddCommand("assign", "show or hide the floating assignment panel", function()
 ns.OnReady("ui_assignments", function()
     if IC_HEADLESS then return end
     ns.UI.AddTab("assign", "Assignments", BuildTab, { refresh = UIA.Refresh,
+        spot = function(name) return controls[name] end,
         onResize = function(w, h) if controls.list then controls.list:Resize(w, math.max(60, h - TOP_LIST)) end end,
     })
     ns.UI.OnChange("ui_assign", function(kind)

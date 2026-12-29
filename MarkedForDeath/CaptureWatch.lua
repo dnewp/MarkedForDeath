@@ -220,7 +220,7 @@ end
 local function ShowCopy(text, inCombat)
     if not copyBox then
         local panel = W.Panel(UIParent, { name = COPY_FRAME, width = 460, height = 96,
-            strata = "DIALOG", movable = true, role = "raised" })
+            strata = "DIALOG", movable = true, role = "raised", art = "window" })
         panel:SetPoint("CENTER")
         local title = W.Label(panel, "Capture export: Ctrl+C to copy, then paste it for the raid lead.",
             { font = "small" })

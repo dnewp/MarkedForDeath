@@ -32,7 +32,8 @@ local UIDeaths = ns.UIDeaths
 local W = LibStub("LibICWidgets-1.0")
 local Deaths = ns.Deaths
 
-local PAD = 8                 -- px round the page
+local PAD = 0                 -- px: the window already leaves a margin round every page
+local TOP_BAR = 8             -- px, the toolbar row
 local COL_W = 300             -- px, one kind's column
 local ROW_H = 20              -- px, one boss row
 local TOP_COLUMNS = 40        -- px, where the two kind columns start
@@ -98,7 +99,7 @@ local function BuildToolbar()
             UIDeaths.Refresh()
         end,
     })
-    announce:SetPoint("TOPLEFT", page, "TOPLEFT", PAD, -PAD)
+    announce:SetPoint("TOPLEFT", page, "TOPLEFT", PAD, -TOP_BAR)
     Tip(announce, "Announce", "Posts the seat plan this instance follows to the group now:",
         "Skull first, each crowd control seat with its player.",
         "Only the Raid Lead's press posts. Refused while chat is locked:",
@@ -111,7 +112,7 @@ local function BuildToolbar()
     test:SetPoint("LEFT", announce, "RIGHT", 6, 0)
     Tip(test, "Test alert", "Shows a death call on your screen with its sound. Nobody else sees it.")
 
-    local allowed = Check(page, PAD + 196, PAD + 4, "Announce allowed", function(on)
+    local allowed = Check(page, PAD + 196, TOP_BAR + 4, "Announce allowed", function(on)
         Db().settings.announce.prepull = on
         Changed()
     end)
@@ -119,7 +120,7 @@ local function BuildToolbar()
         "Same as /mfd announce on or off.")
     controls.allowed = allowed
 
-    local sound = Check(page, PAD + 340, PAD + 4, "Death sound", function(on)
+    local sound = Check(page, PAD + 340, TOP_BAR + 4, "Death sound", function(on)
         Db().settings.sound = on
         Changed()
     end)
@@ -142,7 +143,7 @@ local function BuildKind(kind, x)
     local c = {}
     controls[kind] = c
 
-    local head = W.Label(page, label .. " deaths", { font = "title" })
+    local head = W.Label(page, label .. " deaths", { font = "title", color = "accent" })
     head:SetPoint("TOPLEFT", page, "TOPLEFT", x, -TOP_COLUMNS)
 
     c.on = Check(page, x, TOP_COLUMNS + 24, "Call " .. kind .. " deaths", function(on)
@@ -302,14 +303,14 @@ local function Row(content, i)
 end
 
 local function BuildList(width, height)
-    local header = CreateFrame("Frame", nil, page)
+    local header = W.Panel(page, { role = "raised", edge = false })
     header:SetSize(width, ROW_H)
     header:SetPoint("TOPLEFT", page, "TOPLEFT", PAD, -TOP_HEADER)
     local cols = {
         { "Boss", COL_BOSS }, { "Instance", COL_INSTANCE }, { "Tank", COL_TANK - 6 }, { "Healer", COL_HEALER - 8 },
     }
     for i, col in ipairs(cols) do
-        local l = W.Label(header, col[1], { font = "small", color = "textDim" })
+        local l = W.Label(header, col[1], { font = "small", color = "heading" })
         l:SetPoint("LEFT", header, "LEFT", col[2], 0)
         if i == 1 then controls.count = l end
     end
@@ -412,6 +413,7 @@ ns.OnReady("ui_deaths", function()
     if IC_HEADLESS then return end
     if type(ns.UI) == "table" and type(ns.UI.AddTab) == "function" then
         -- refresh: ns.UI.Refresh() repaints this page while it is the tab showing.
-        ns.UI.AddTab("deaths", "Deaths", UIDeaths.Build, { refresh = UIDeaths.Refresh })
+        ns.UI.AddTab("deaths", "Deaths", UIDeaths.Build, { refresh = UIDeaths.Refresh,
+            spot = function(name) return name == "tank" and controls.tank and controls.tank.on or controls[name] end })
     end
 end)

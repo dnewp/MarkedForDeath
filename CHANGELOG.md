@@ -3,6 +3,13 @@
 Each release has a section headed `## <version>`. The release workflow posts that section
 as the changelog on CurseForge and on the GitHub release, and stops if it is missing.
 
+## 0.8.0
+
+- A new look: the windows now wear WoW Forever's own bronze and leather, with gold headings.
+- A tutorial for raiders, raid leaders and whoever hands out loot. Press Tutorial at the top of the window, or type `/mfd tutorial`.
+- `/mfd whatsnew` shows what changed in recent versions.
+- Close the game completely and start it again after updating. A `/reload` is not enough this time.
+
 ## 0.7.11
 
 **Raid leader is master looter**

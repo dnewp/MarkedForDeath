@@ -2124,6 +2124,39 @@ T.Case("Name: joins UnitName's two returns, refuses what is not a name", functio
     T.Eq(Name.Key("Chehul-Costa"), "chehul costa", "Name.realms empty by default: still one key")
 end)
 
+T.Case("Theme: the Forever theme names its art, Paper has none, and each piece is whole", function()
+    local art = Theme.Get("Forever").art
+    for _, role in ipairs({ "window", "ground", "title", "button", "accent", "tab", "tabSelected", "spotlight" }) do
+        T.True(type(art[role]) == "table" and type(art[role].atlas) == "string", role .. " names an atlas")
+        T.True(type(art[role].out) == "number", role .. " says how far past the edge it is drawn")
+    end
+    for _, role in ipairs({ "emblem", "close", "down", "up" }) do
+        T.True(art[role].w > 0 and art[role].h > 0, role .. " has a size")
+    end
+    T.Eq(next(Theme.Get("Paper").art), nil, "Paper is colours alone")
+end)
+
+T.Case("Widgets: a client without the art draws the colours and the letters", function()
+    local W = LibStub("LibICWidgets-1.0")
+    T.Eq(W.Art(Theme.Get("Forever"), "no such role"), nil, "a role the theme lacks")
+    T.Eq(W.Art({ colors = {} }, "window"), nil, "a theme from before there was art")
+    if IC_HEADLESS then
+        T.Eq(W.Art(Theme.Get("Forever"), "window"), nil, "no atlas here")
+        T.Eq(W.CloseButton(UIParent).label:IsShown(), true, "so the x is a letter")
+    end
+end)
+
+T.Case("Spotlight: rings one thing, then nothing", function()
+    local W = LibStub("LibICWidgets-1.0")
+    local ring, target = W.Spotlight(UIParent), CreateFrame("Frame", nil, UIParent)
+    T.Eq(ring:IsShown(), false, "hidden to start")
+    ring:Around(target)
+    T.Eq(ring:IsShown(), true, "shown round its target")
+    T.Eq(ring:GetParent(), target, "and part of it, so it moves and hides with it")
+    ring:Around(nil)
+    T.Eq(ring:IsShown(), false, "put away")
+end)
+
 T.Case("Name: the rule follows the part before the first hyphen", function()
     local realms = { "Classic Beta PvE 2", "ClassicBetaPvE2" }
     T.Eq(Name.Key("Chehul-Costa-Classic Beta PvE 2", realms), "chehul costa", "spaced realm after First-Surname")

@@ -409,7 +409,7 @@ end
 local function Build()
     W = W or LibStub("LibICWidgets-1.0")
     local f = W.Panel(UIParent, { name = UILootCard.NAME, width = WIDTH, height = HEIGHT, strata = "HIGH",
-        movable = true, onMoved = SavePlace })
+        movable = true, art = "window", onMoved = SavePlace })
     Place(f)
     f:SetToplevel(true)
     f.close = W.Button(f, "Close", 60, 22, { kind = "flat", onClick = function() f:Hide() end })

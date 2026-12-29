@@ -53,7 +53,8 @@ local W = LibStub("LibICWidgets-1.0")
 local Theme = LibStub("LibICTheme-1.0")
 local Loot = ns.Loot
 
-local PAD = 8           -- px round the page
+local PAD = 0           -- px: the window already leaves a margin round every page
+local TOP_BAR = 8       -- px, the toolbar row
 local TOP_LISTS = 40    -- px, where the lists start
 local BOSS_W = 200      -- px, the boss list
 local GAP = 8           -- px between the two lists
@@ -486,7 +487,7 @@ local function BuildToolbar()
         value = state.view,
         onChange = function(v) state.view = v; UILoot.Refresh() end,
     })
-    controls.view:SetPoint("TOPLEFT", page, "TOPLEFT", PAD, -PAD)
+    controls.view:SetPoint("TOPLEFT", page, "TOPLEFT", PAD, -TOP_BAR)
 
     local choices = InstanceChoices()
     -- A saved instance the data no longer lists falls back to the first one.
@@ -511,7 +512,7 @@ local function BuildToolbar()
 
     -- At the page's right edge, so the instance label's "(N hidden)" can never push it.
     controls.wish = W.Button(page, "Wish", 60, 22)
-    controls.wish:SetPoint("TOPRIGHT", page, "TOPRIGHT", -PAD, -PAD)
+    controls.wish:SetPoint("TOPRIGHT", page, "TOPRIGHT", -PAD, -TOP_BAR)
     controls.wish:SetScript("OnClick", function()
         if not state.pick then ns.Print("pick a drop first.") return end
         local ok, text = UILoot.WishAdd(state.pick)
@@ -575,7 +576,7 @@ local function BuildToolbar()
     end)
     controls.wishNote:SetPoint("LEFT", controls.wishNoteLabel, "RIGHT", 4, 0)
     controls.phase = W.Label(page, NO_PHASE.name, { justify = "RIGHT", color = "textDim" })
-    controls.phase:SetPoint("TOPRIGHT", page, "TOPRIGHT", -PAD, -PAD - 4)
+    controls.phase:SetPoint("TOPRIGHT", page, "TOPRIGHT", -PAD, -TOP_BAR - 4)
     controls.phase:SetWidth(WISH_PHASE_W)
 
     controls.slotLabel = W.Label(page, "Slot:")
@@ -745,6 +746,15 @@ ns.OnReady("ui_loot", function()
     if IC_HEADLESS then return end
     if type(ns.UI) == "table" and type(ns.UI.AddTab) == "function" then
         ns.UI.AddTab("loot", "Loot", UILoot.Build, { refresh = UILoot.Refresh,
+            spot = function(name)
+                -- The tutorial talks about the tables: show them, whatever view was left open.
+                if page and state.view ~= "tables" then
+                    state.view = "tables"
+                    controls.view:SetValue("tables")
+                    UILoot.Refresh()
+                end
+                return controls[name]
+            end,
             onResize = function(w, h) if page then Fit(w, h) end end })
     end
 end)

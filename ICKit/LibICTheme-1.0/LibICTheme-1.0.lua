@@ -15,21 +15,31 @@ says that is. Switching theme repaints everything that asked.
     Theme.OnChange(fn)          -> stop()    fn(theme, name)
     Theme.Hex(color)            -> "|cffrrggbb"
 
-theme = { name, label, logo, colors = { role = { r, g, b, a } }, fonts = { role = "FontObject" } }
+theme = { name, label, logo, art, colors = { role = { r, g, b, a } }, fonts = { role = "FontObject" } }
 
 Colour roles: ground (a panel), raised (a title bar), field (somewhere to type or tick),
 edge, text, textDim, textDisabled, done (a finished line), accent, accentHover, accentText,
-danger, dangerHover, dangerText, button, buttonHover, buttonText, hover, selected, check, and
+danger, dangerHover, dangerText, button, buttonHover, buttonText, hover, selected, check,
+stripe (every other row of a list), heading (a list's column names), and
 the status text roles good, warn and bad (green, amber, red, each readable as text on the
 theme's ground: danger is a button fill and is not), and the item-quality text roles
 qualityUncommon, qualityRare, qualityEpic and qualityLegendary (the game's green, blue,
 purple and orange, shaded to read as text on the theme's ground, a selected row included).
 Font roles: body, title, small, button.
 
+Art roles: window (a frame round a whole panel), ground (what lies inside it), title (a
+title bar), button, accent (the main button), tab, tabSelected, spotlight (a ring round one
+thing), emblem (the theme's badge), and the marks a button can carry: close, down and up.
+A mark also gives w and h, its size in px, and may give turn, in radians. Each is { atlas = "name", out = px drawn past the widget's edge, margin = px of
+corner kept from stretching (nil: the client's own) }. An atlas is a picture the client
+already has, asked for by name, so none of the game's art is copied into an addon. A theme
+with no art, or a client without the atlas, is drawn in the colours alone.
+
 This library creates no frames and calls nothing in the client, so it is tested headless.
 It ships two themes:
 
-    Forever           the default: the game's own look, near-black panels, bronze edges, gold
+    Forever           the default: the game's own look. Bronze window frames, dark leather and
+                      gold-lit tabs from the client's Legacy and heavy bronze art
     Paper             dark ink on a yellow sticky note
 ]]
 
@@ -37,7 +47,7 @@ It ships two themes:
 local _, kitNS = ...
 if kitNS and kitNS.ICKitSkip then return end
 
-local MAJOR, MINOR = "LibICTheme-1.0", 3
+local MAJOR, MINOR = "LibICTheme-1.0", 4
 local Theme = LibStub:NewLibrary(MAJOR, MINOR)
 if not Theme then return end
 
@@ -67,8 +77,8 @@ local BASE = {
     colors = {
         ground = C(0.055, 0.047, 0.039, 0.93),
         raised = C(0.165, 0.122, 0.071, 1),
-        field = C(0.020, 0.018, 0.016, 1),
-        edge = C(0.560, 0.450, 0.250, 0.90),
+        field = C(0.020, 0.018, 0.016, 0.80),
+        edge = C(0.440, 0.340, 0.195, 0.90),
         text = C(0.960, 0.940, 0.880),
         textDim = C(0.680, 0.640, 0.560),
         textDisabled = C(0.500, 0.500, 0.500),
@@ -83,6 +93,8 @@ local BASE = {
         buttonHover = C(0.320, 0.245, 0.150),
         buttonText = C(1, 0.82, 0),
         hover = C(1, 0.82, 0, 0.10),
+        stripe = C(1, 0.90, 0.70, 0.035),
+        heading = C(0.860, 0.700, 0.360),
         selected = C(1, 0.82, 0, 0.22),
         check = C(1, 0.82, 0),
         good = C(0.400, 0.860, 0.400),
@@ -113,6 +125,8 @@ function Theme.Register(name, def)
     local theme = { name = name, label = def.label or name, colors = {}, fonts = {} }
     -- A theme with a mark of its own names its texture; the rest have none.
     theme.logo = def.logo or false
+    theme.art = {}
+    for role, art in pairs(def.art or {}) do theme.art[role] = art end
     for role, color in pairs(BASE.colors) do
         theme.colors[role] = CopyColor((def.colors and def.colors[role]) or color)
     end
@@ -197,7 +211,23 @@ end
 -- The themes that ship
 --------------------------------------------------------------------------------
 
-Theme.Register("Forever", {})
+-- The atlas names are from the client's own table (uitextureatlaselement, build 1.60.1.71619).
+Theme.Register("Forever", {
+    art = {
+        window = { atlas = "heavybronze-frame-basic", out = 16 },
+        ground = { atlas = "heavybronze-frame-background", out = 0 },
+        title = { atlas = "Legacy-Challenge-Cards-Ribbon-Brown", out = 0 },
+        button = { atlas = "Legacy-Tree-Frame-Points-Bar", out = 3, margin = 10 },
+        accent = { atlas = "Legacy-Challenge-Left-Sub-Tab-selected", out = 2 },
+        tab = { atlas = "Legacy-Challenge-Left-Sub-Tab", out = 1 },
+        tabSelected = { atlas = "Legacy-Challenge-Left-Sub-Tab-selected", out = 1 },
+        emblem = { atlas = "Legacy-Tree-Frame-Points-icon", w = 19, h = 28 },
+        close = { atlas = "RedButton-Exit", w = 16, h = 16 },
+        down = { atlas = "friendslist-categorybutton-arrow-down", w = 10, h = 7, tinted = true },
+        up = { atlas = "friendslist-categorybutton-arrow-down", w = 10, h = 7, tinted = true, turn = math.pi },
+        spotlight = { atlas = "Legacy-Challenge-Cards-selected", out = 6 },
+    },
+})
 
 -- A yellow sticky note: dark ink on paper.
 Theme.Register("Paper", {
@@ -220,6 +250,8 @@ Theme.Register("Paper", {
         buttonHover = C(0.84, 0.74, 0.28),
         buttonText = C(0.16, 0.14, 0.08),
         hover = C(0, 0, 0, 0.07),
+        stripe = C(0, 0, 0, 0.035),
+        heading = C(0.40, 0.36, 0.22),
         good = C(0.050, 0.330, 0.080),
         warn = C(0.640, 0.300, 0),
         bad = C(0.850, 0.150, 0.100),

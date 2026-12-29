@@ -353,9 +353,9 @@ end
 local function BuildPopup()
     local W = LibStub("LibICWidgets-1.0")
     local p = W.Panel(UIParent, { name = "MarkedForDeathRosterPopup", width = 300, height = 96,
-        strata = "DIALOG", movable = true })
+        strata = "DIALOG", movable = true, art = "window" })
     p:SetPoint("TOP", UIParent, "TOP", 0, -160)
-    local title = W.Label(p, "Marked For Death: which roster tonight?", { font = "title" })
+    local title = W.Label(p, "Marked For Death: which roster tonight?", { font = "title", color = "accent" })
     title:SetPoint("TOPLEFT", p, "TOPLEFT", 10, -10)
     p.hint = W.Label(p, "", { font = "small", color = "textDim" })
     p.hint:SetWidth(280)

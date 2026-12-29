@@ -24,6 +24,12 @@ is the exception: its bar is the client's own.
     W.Menu(owner, items)                a context menu from a list
     W.Confirm(text, onAccept)           a yes/no dialog
 
+    W.CloseButton(parent, onClick)      -> button   W.Emblem(parent) -> frame
+    W.Heading(parent, text, inset)      -> label    gold, with a line after it
+    W.Spotlight(parent)                 -> ring   ring:Around(frame) rings one thing in gold;
+                                                  ring:Around(nil) puts it away
+    W.Art(theme, role)                            the theme's art for a role, or nil
+
     W.GetPlace(frame) / W.SetPlace(frame, fx, fy)     where a frame sits, as fractions of
                                                       the screen from its top-left
     W.ToFraction, W.ClampFraction                     the pure half of that
@@ -44,7 +50,7 @@ headless stub answers an unset field with a function, and "if not frame.x" would
 local _, kitNS = ...
 if kitNS and kitNS.ICKitSkip then return end
 
-local MAJOR, MINOR = "LibICWidgets-1.0", 5
+local MAJOR, MINOR = "LibICWidgets-1.0", 6
 local W = LibStub:NewLibrary(MAJOR, MINOR)
 if not W then return end
 
@@ -91,6 +97,69 @@ local function Skin(frame)
     edges[4]:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
     edges[4]:SetWidth(1)
     frame.icFill, frame.icEdges = fill, edges
+    frame.icArt, frame.icGlow = false, false
+end
+
+-- atlas name -> whether this client has it. Asked once each: the answer cannot change.
+local atlases = {}
+
+local function HasAtlas(name)
+    if atlases[name] == nil then
+        local ok, info
+        if type(C_Texture) == "table" and type(C_Texture.GetAtlasInfo) == "function" then
+            ok, info = pcall(C_Texture.GetAtlasInfo, name)
+        end
+        atlases[name] = ok == true and type(info) == "table"
+    end
+    return atlases[name]
+end
+
+-- The theme's art for a role, or nil when it has none or the client lacks it.
+function W.Art(theme, role)
+    local art = type(theme.art) == "table" and role and theme.art[role] or nil
+    if type(art) == "table" and type(art.atlas) == "string" and HasAtlas(art.atlas) then return art end
+    return nil
+end
+
+local function Place(tex, frame, out)
+    tex:ClearAllPoints()
+    tex:SetPoint("TOPLEFT", frame, "TOPLEFT", -out, out)
+    tex:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", out, -out)
+end
+
+local function SetArt(tex, frame, art)
+    tex:SetAtlas(art.atlas)
+    -- A client without the call keeps the atlas's own margins, or stretches the whole.
+    if type(tex.SetTextureSliceMargins) == "function" and art.margin then
+        tex:SetTextureSliceMargins(art.margin, art.margin, art.margin, art.margin)
+    end
+    Place(tex, frame, art.out or 0)
+    tex:Show()
+end
+
+-- Draws art behind a frame, over its fill. tint darkens it (1 as drawn). nil hides it.
+local function PaintArt(frame, art, tint)
+    if not art then
+        if frame.icArt then frame.icArt:Hide() end
+        return
+    end
+    if not frame.icArt then frame.icArt = frame:CreateTexture(nil, "BACKGROUND", nil, 1) end
+    SetArt(frame.icArt, frame, art)
+    frame.icArt:SetVertexColor(tint or 1, tint or 1, tint or 1)
+end
+
+-- A wash of colour over a frame's art, for a hover. nil hides it.
+local function PaintGlow(frame, c)
+    if not c then
+        if frame.icGlow then frame.icGlow:Hide() end
+        return
+    end
+    if not frame.icGlow then
+        frame.icGlow = frame:CreateTexture(nil, "BACKGROUND", nil, 2)
+        Place(frame.icGlow, frame, -2)
+    end
+    frame.icGlow:SetColorTexture(c.r, c.g, c.b, c.a or 1)
+    frame.icGlow:Show()
 end
 
 -- fill is a colour, or nil for no fill; edge likewise.
@@ -186,6 +255,10 @@ opts = {
     width, height, strata, name,
     role = "ground" | "raised" | "field",   -- the theme colour it is filled with
     edge = false,                           -- no border
+    art = "window" | "title" | "button",    -- drawn with the theme's art where it has some:
+                                            -- a bronze frame and leather, a title ribbon, or
+                                            -- a button's face.
+                                            -- "window" draws 10 px outside the panel's edge
     movable = true, onMoved = fn(panel),    -- drag with the left button; told when dropped
 }
 panel:SetLocked(true) pins a movable panel where it is.
@@ -198,6 +271,8 @@ function W.Panel(parent, opts)
     Skin(p)
     p.icRole = opts.role or "ground"
     p.icEdge = opts.edge ~= false
+    p.icArtRole = opts.art or false
+    p.icFrame = false
     p.icLocked = false
     p.icMoving = false
     p.icOnMoved = opts.onMoved or false
@@ -221,7 +296,19 @@ function W.Panel(parent, opts)
     end
 
     Track(p, function(self, theme)
-        Paint(self, theme.colors[self.icRole], self.icEdge and theme.colors.edge or nil)
+        local role = self.icArtRole
+        local art = W.Art(theme, role)
+        local ground = art and role == "window" and W.Art(theme, "ground") or nil
+        -- A window keeps its fill under the leather; a title or a button face is the art alone.
+        local fill = not (art and role ~= "window") and theme.colors[self.icRole] or nil
+        Paint(self, fill, self.icEdge and not art and theme.colors.edge or nil)
+        if role == "window" then
+            PaintArt(self, ground)
+            if art and not self.icFrame then self.icFrame = self:CreateTexture(nil, "BORDER", nil, 2) end
+            if art then SetArt(self.icFrame, self, art) elseif self.icFrame then self.icFrame:Hide() end
+        else
+            PaintArt(self, art)
+        end
     end)
     return p
 end
@@ -294,13 +381,58 @@ local function ButtonColors(theme, kind, hover)
     return hover and c.buttonHover or c.button, c.buttonText, c.edge
 end
 
+-- kind -> the art role it is drawn with; "flat" has none.
+local BUTTON_ART = { normal = "button", accent = "accent", danger = "button" }
+
+-- A small picture at its own size: a button's mark, or a theme's emblem.
+local function SetMark(tex, art, tint, lit)
+    tex:SetAtlas(art.atlas)
+    tex:SetSize(art.w or 16, art.h or 16)
+    tex:SetRotation(art.turn or 0)
+    local dim = lit and 1 or 0.85
+    if tint then tex:SetVertexColor(tint.r, tint.g, tint.b) else tex:SetVertexColor(dim, dim, dim) end
+    tex:Show()
+end
+
 local function RepaintButton(b, theme)
     local fill, text, edge = ButtonColors(theme, b.icKind, b.icHover == true)
     -- A text role of its own outranks the kind's: a list row that is a button keeps the
     -- colour of the thing it shows, hovered or not.
     if b.icTextRole then text = theme.colors[b.icTextRole] or text end
-    Paint(b, fill, edge)
+    -- A greyed-out main button does not glow: it would look like the one to press.
+    local greyed = b.icTextRole == "textDisabled"
+    local art = W.Art(theme, greyed and b.icKind == "accent" and "button" or BUTTON_ART[b.icKind])
+    if art then
+        Paint(b, nil, nil)
+        -- The gold button is dark inside its art: its text is gold there, not dark.
+        if b.icKind == "accent" and not b.icTextRole then text = theme.colors.accentHover end
+    else
+        Paint(b, fill, edge)
+    end
+    PaintArt(b, art, b.icHover == true and 1 or 0.88)
+    -- A button that destroys something is red inside its frame, hovered or not.
+    PaintGlow(b, art and (b.icKind == "danger" and fill or b.icHover == true and theme.colors.hover) or nil)
+    local mark = W.Art(theme, b.icMarkRole)
+    if mark and not b.icMark then
+        b.icMark = b:CreateTexture(nil, "OVERLAY")
+        b.icMark:SetPoint("CENTER", b, "CENTER", 0, 0)
+    end
+    if mark then
+        SetMark(b.icMark, mark, mark.tinted and text or nil, b.icHover == true)
+    elseif b.icMark then
+        b.icMark:Hide()
+    end
+    b.label:SetShown(not mark)      -- the text stands in when there is no picture
     b.label:SetTextColor(text.r, text.g, text.b, text.a or 1)
+end
+
+-- A left-justified label sits clear of the rim a framed button is drawn with; a flat button
+-- has none. The kind can change after creation (a selected row), and the inset follows it.
+local function LeftInset(b)
+    local inset = b.icKind == "flat" and 4 or 9
+    b.label:ClearAllPoints()
+    b.label:SetPoint("LEFT", b, "LEFT", inset, 0)
+    b.label:SetPoint("RIGHT", b, "RIGHT", -inset, 0)
 end
 
 --[[
@@ -309,6 +441,7 @@ opts = {
     onClick = fn(button, mouseButton),
     justify = "LEFT",           -- the text hugs the left edge and is cut, not wrapped
     font = a font role,         -- "button" by default
+    mark = "close" | "up" | "down", -- a picture in place of the text, where the client has it
     textRole = a colour role,   -- the text's own colour, whatever the kind says
     onDragStart = fn(button),   -- picked up: the pointer moved while it was held
     onDragStop = fn(button),    -- put down
@@ -325,10 +458,11 @@ function W.Button(parent, text, w, h, opts)
     b.icKind = opts.kind or "normal"
     b.icHover = false
     b.icTextRole = opts.textRole or false
+    b.icMarkRole = opts.mark or false
+    b.icMark = false
     b.label = b:CreateFontString(nil, "OVERLAY", theme.fonts[opts.font or "button"])
     if opts.justify == "LEFT" then
-        b.label:SetPoint("LEFT", b, "LEFT", 4, 0)
-        b.label:SetPoint("RIGHT", b, "RIGHT", -4, 0)
+        LeftInset(b)
         b.label:SetJustifyH("LEFT")
         b.label:SetWordWrap(false)
     else
@@ -342,6 +476,7 @@ function W.Button(parent, text, w, h, opts)
 
     function b:SetKind(kind)
         self.icKind = kind or "normal"
+        if opts.justify == "LEFT" then LeftInset(self) end
         RepaintButton(self, (Theme.Current()))
     end
 
@@ -378,6 +513,42 @@ function W.Button(parent, text, w, h, opts)
 
     Track(b, RepaintButton)
     return b
+end
+
+-- The x of a title bar: the client's red close button, or the letter without it.
+function W.CloseButton(parent, onClick)
+    local b = W.Button(parent, "x", 20, 18, { kind = "flat", mark = "close", onClick = onClick })
+    W.Tooltip(b, function(tip) tip:AddLine("Close") end)
+    return b
+end
+
+-- The theme's badge, for a title bar. Hidden, and 1 px wide, in a theme without one, so
+-- what is anchored to its right side sits where it would have.
+function W.Emblem(parent)
+    local e = CreateFrame("Frame", nil, parent)
+    e.icon = e:CreateTexture(nil, "ARTWORK")
+    e.icon:SetPoint("CENTER", e, "CENTER", 0, 0)
+    Track(e, function(self, theme)
+        local art = W.Art(theme, "emblem")
+        self:SetSize(art and art.w or 1, 18)
+        if art then SetMark(self.icon, art, nil, true) else self.icon:Hide() end
+    end)
+    return e
+end
+
+-- A section heading: gold text and a thin line from it to the right edge of `parent`,
+-- `inset` px short of it. Place it with SetPoint like any label.
+function W.Heading(parent, text, inset)
+    local fs = W.Label(parent, text, { font = "title", color = "accent" })
+    fs.rule = parent:CreateTexture(nil, "ARTWORK")
+    fs.rule:SetHeight(1)
+    fs.rule:SetPoint("TOPLEFT", fs, "RIGHT", 8, 0)
+    fs.rule:SetPoint("RIGHT", parent, "RIGHT", -(inset or 0), 0)
+    Track(fs.rule, function(self, theme)
+        local c = theme.colors.edge
+        self:SetColorTexture(c.r, c.g, c.b, 0.5)
+    end)
+    return fs
 end
 
 --------------------------------------------------------------------------------
@@ -773,10 +944,10 @@ function W.Choice(parent, w, h, opts)
 
     -- Room on the right for the mark that says this opens a list.
     c.label:ClearAllPoints()
-    c.label:SetPoint("LEFT", c, "LEFT", 4, 0)
-    c.label:SetPoint("RIGHT", c, "RIGHT", -16, 0)
+    c.label:SetPoint("LEFT", c, "LEFT", 9, 0)
+    c.label:SetPoint("RIGHT", c, "RIGHT", -18, 0)
     c.mark = ChoiceMark(c)
-    c.mark:SetPoint("RIGHT", c, "RIGHT", -5, 0)
+    c.mark:SetPoint("RIGHT", c, "RIGHT", -8, 0)
 
     function c:SetValue(value)
         self.icValue = value
@@ -943,7 +1114,13 @@ end
 local function RepaintTab(b, theme)
     local c = theme.colors
     local text
-    if b.icDisabled then
+    local art = not b.icDisabled and W.Art(theme, b.icSelected and "tabSelected" or "tab") or nil
+    PaintArt(b, art)
+    PaintGlow(b, art and b.icHover and not b.icSelected and c.hover or nil)
+    if art then
+        Paint(b, nil, nil)
+        text = b.icSelected and c.accent or (b.icHover and c.text or c.textDim)
+    elseif b.icDisabled then
         Paint(b, nil, nil)
         text = c.textDisabled
     elseif b.icSelected then
@@ -959,7 +1136,7 @@ local function RepaintTab(b, theme)
     b.label:SetTextColor(text.r, text.g, text.b, text.a or 1)
     local a = c.accent
     b.mark:SetColorTexture(a.r, a.g, a.b, a.a or 1)
-    b.mark:SetShown(b.icSelected == true)
+    b.mark:SetShown(b.icSelected == true and not art)      -- the art lights the tab itself
 end
 
 local function DisabledTip(tip, b)
@@ -1068,6 +1245,37 @@ function W.Tabs(parent, tabs, opts)
 end
 
 --------------------------------------------------------------------------------
+-- Spotlight
+--------------------------------------------------------------------------------
+
+--[[
+A ring round one widget, to point at it: the tutorial's. It takes no mouse, so what it rings
+can still be pressed, and it is a child of what it rings, so it moves, scrolls and hides with
+it. ring:Around(frame) moves it; ring:Around(nil) hides it.
+]]
+function W.Spotlight(parent)
+    local ring = CreateFrame("Frame", nil, parent or UIParent)
+    Skin(ring)
+    ring:EnableMouse(false)
+    ring.icTarget = false
+    function ring:Around(target)
+        self.icTarget = target or false
+        if not target then self:Hide() return end
+        self:SetParent(target)
+        self:SetFrameLevel((tonumber(target:GetFrameLevel()) or 0) + 20)
+        Place(self, target, 0)
+        self:Show()
+    end
+    ring:Hide()
+    Track(ring, function(self, theme)
+        local art = W.Art(theme, "spotlight")
+        Paint(self, nil, not art and theme.colors.accent or nil)
+        PaintArt(self, art)
+    end)
+    return ring
+end
+
+--------------------------------------------------------------------------------
 -- List
 --------------------------------------------------------------------------------
 
@@ -1122,7 +1330,8 @@ local function RepaintRow(row, theme)
     elseif row.icHover then
         Paint(row, c.hover, nil)
     else
-        Paint(row, nil, nil)
+        -- Every other row faintly shaded, so the eye keeps its line across a wide list.
+        Paint(row, row.icStripe and c.stripe or nil, nil)
     end
     for i, cell in ipairs(row.cells) do
         local color = c[row.icRoles[i] or "text"] or c.text
@@ -1132,8 +1341,8 @@ end
 
 local function RepaintHeader(header, theme)
     Paint(header, theme.colors.raised, nil)
-    local dim = theme.colors.textDim
-    for _, cell in ipairs(header.cells) do cell.label:SetTextColor(dim.r, dim.g, dim.b, dim.a or 1) end
+    local c = theme.colors.heading
+    for _, cell in ipairs(header.cells) do cell.label:SetTextColor(c.r, c.g, c.b, c.a or 1) end
 end
 
 -- A cell's text and colour role for an item: the column's own `text(item)`, else the
@@ -1268,6 +1477,7 @@ function W.List(parent, w, h, opts)
         row.icItem = false
         row.icHover = false
         row.icSelected = false
+        row.icStripe = false
         row.icRoles = {}
         row.cells = {}
         for i, col in ipairs(self.icColumns) do
@@ -1322,6 +1532,7 @@ function W.List(parent, w, h, opts)
                     row.cells[i]:SetText(text or "")
                     row.icRoles[i] = role or false
                 end
+                row.icStripe = index % 2 == 0
                 row.icSelected = self.icSelectedFn and self.icSelectedFn(item) == true or false
                 RepaintRow(row, current)
                 row:Show()

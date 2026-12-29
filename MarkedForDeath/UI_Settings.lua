@@ -131,7 +131,7 @@ end
 
 local function Heading(text)
     y = y + 6
-    local l = W.Label(content, text, { font = "title", color = "accent" })
+    local l = W.Heading(content, text, 14)
     l:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
     y = y + HEAD - 6
 end
@@ -430,7 +430,11 @@ end
 
 ns.OnReady("ui_settings", function()
     if IC_HEADLESS then return end
-    ns.UI.AddTab("settings", "Settings", UIS.Build, { refresh = UIS.Refresh, onResize = Fit })
+    ns.UI.AddTab("settings", "Settings", UIS.Build, { refresh = UIS.Refresh, onResize = Fit,
+        spot = function(name)
+            if controls.scroll then controls.scroll:ScrollTo(0) end   -- both it points at are at the top
+            return controls[name]
+        end })
     ns.UI.OnChange("ui_settings", function(kind)
         if kind == "companion" then UIS.Refresh() end
     end)

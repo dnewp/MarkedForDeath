@@ -172,7 +172,7 @@ end
 
 local W = LibStub("LibICWidgets-1.0")
 
-local PAD = 8
+local PAD = 0     -- px: the window already leaves a margin round every page
 local ROW = 20
 local TOP_FIELDS = 40
 local TOP_PEOPLE = 66
@@ -478,9 +478,9 @@ end
 
 local function BuildLootDialog()
     local d = W.Panel(UIParent, { name = "MarkedForDeathRosterLoot", width = 380, height = 196, strata = "DIALOG",
-        movable = true })
+        movable = true, art = "window" })
     d:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
-    d.title = W.Label(d, "", { font = "title" })
+    d.title = W.Label(d, "", { font = "title", color = "accent" })
     d.title:SetPoint("TOPLEFT", d, "TOPLEFT", 10, -10)
     local function Row(text, y)
         local l = W.Label(d, text, { font = "small", color = "textDim" })
@@ -561,7 +561,7 @@ local function BuildFields(width)
 
     controls.slots, controls.heads = {}, {}
     for g = 1, Roster.GROUPS do
-        controls.heads[g] = Label("Group " .. g, 0, 0, { font = "small", color = "text" })
+        controls.heads[g] = Label("Group " .. g, 0, 0, { font = "small", color = "heading" })
         list[#list + 1] = controls.heads[g]
         controls.slots[g] = {}
         for i = 1, Roster.GROUP_SIZE do
@@ -722,6 +722,10 @@ ns.OnReady("ui_roster", function()
     if type(ns.UI) == "table" and type(ns.UI.AddTab) == "function" then
         ns.UI.AddTab("roster", "Roster", UIRoster.Build, {
             refresh = UIRoster.Refresh,
+            spot = function(name)
+                if page and mode ~= "edit" then SetMode("edit") end   -- the copy-out page hides the rest
+                return controls[name]
+            end,
             onResize = function(w, h) if page then Fit(w, h) end end,
         })
         ns.UI.OnChange("uiroster", function(kind)

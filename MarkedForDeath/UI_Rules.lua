@@ -1105,6 +1105,7 @@ ns.OnReady("ui_rules", function()
     if IC_HEADLESS then return end
     ns.UI.AddTab("rules", "Rules", UIRules.Build, {
         refresh = UIRules.Refresh,
+        spot = function(name) return controls[name] end,
         onResize = function(w, h) if page then Fit(w, h) end end,
     })
 end)

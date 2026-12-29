@@ -156,7 +156,7 @@ end
 
 local function Skin(button, kind)
     button:SetSize(BTN_W, BTN_H)
-    local face = W.Panel(button, { role = "raised" })
+    local face = W.Panel(button, { role = "raised", art = "button" })
     face:SetAllPoints(button)
     face:EnableMouse(false)
     local label = W.Label(face, MB.LABELS[kind], { font = "button", justify = "CENTER" })
@@ -202,7 +202,7 @@ end
 local function Build()
     if bar then return end
     bar = W.Panel(UIParent, { name = NAME, width = BAR_W, height = BAR_H, movable = true, onMoved = SavePlace,
-        strata = "MEDIUM" })
+        strata = "MEDIUM", art = "window" })
     W.Tooltip(bar, function(tip)
         tip:AddLine("Marked For Death")
         tip:AddLine("Drag to move. /mfd bar lock pins it; /mfd bar hide hides it.", 1, 1, 1, true)

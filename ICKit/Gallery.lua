@@ -202,7 +202,7 @@ end
 
 local function Build(width, height)
     local p = W.Panel(UIParent, {
-        width = width, height = height, movable = true, strata = "MEDIUM",
+        width = width, height = height, movable = true, strata = "MEDIUM", art = "window",
         onMoved = function(self)
             local fx, fy = W.GetPlace(self)
             if fx and ns.cdb then
@@ -212,7 +212,7 @@ local function Build(width, height)
         end,
     })
 
-    local bar = W.Panel(p, { role = "raised", edge = false, height = TITLE_H })
+    local bar = W.Panel(p, { role = "raised", edge = false, art = "title", height = TITLE_H })
     bar:SetPoint("TOPLEFT", p, "TOPLEFT", 1, -1)
     bar:SetPoint("TOPRIGHT", p, "TOPRIGHT", -1, -1)
     W.DragHandle(bar, p)
@@ -220,9 +220,8 @@ local function Build(width, height)
     p.title = W.Label(bar, TitleText(), { font = "title", color = "accent" })
     p.title:SetPoint("LEFT", bar, "LEFT", 8, 0)
 
-    local close = W.Button(bar, "x", 20, 18, { kind = "flat", onClick = function() p:Hide() end })
+    local close = W.CloseButton(bar, function() p:Hide() end)
     close:SetPoint("RIGHT", bar, "RIGHT", -3, 0)
-    W.Tooltip(close, function(tip) tip:AddLine("Close") end)
 
     -- Three pages, each filling the room between the tabs and the footer
     local pageW, pageH = PageSize(width, height)

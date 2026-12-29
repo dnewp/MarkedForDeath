@@ -2,7 +2,7 @@
 ## Title: Marked For Death
 ## Notes: Raid crowd control and kill order the same every night: icons belong to seats, mob rules name a job. /mfd lists commands.
 ## Author: Dezedin
-## Version: 0.7.11
+## Version: 0.8.0
 ## IconTexture: Interface\TargetingFrame\UI-RaidTargetingIcon_8
 ## Group: ICKit
 ## SavedVariables: MarkedForDeathDB
@@ -17,6 +17,7 @@ Data_Auras.lua
 Data_Instances.lua
 Data_Mobs.lua
 Data_Loot.lua
+Data_WhatsNew.lua
 Log.lua
 Seats.lua
 Rules.lua
@@ -57,6 +58,7 @@ RaidStats.lua
 Inspect.lua
 RuleAdopt.lua
 ChatCue.lua
+Onboarding.lua
 UI_Main.lua
 UI_Roles.lua
 UI_Rules.lua
@@ -70,6 +72,7 @@ UI_LootPopup.lua
 UI_LootMaster.lua
 UI_LootCard.lua
 UI_Bar.lua
+UI_Onboarding.lua
 Launcher.lua
 Tests_Model.lua
 Tests_Marking.lua
@@ -90,4 +93,5 @@ Tests_Wishlist.lua
 Tests_LootCard.lua
 Tests_Stats.lua
 Tests_RaidStats.lua
+Tests_Onboarding.lua
 Tests.lua

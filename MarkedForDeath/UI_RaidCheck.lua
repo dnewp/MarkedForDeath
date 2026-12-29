@@ -160,18 +160,18 @@ end
 local function Shell(name, title, width, height, onMoved)
     local panel = W.Panel(UIParent, {
         name = name, width = width, height = height, strata = "MEDIUM", movable = true, onMoved = onMoved,
+        art = "window",
     })
     panel:SetPoint("CENTER")
     panel:SetToplevel(true)
-    local bar = W.Panel(panel, { height = TITLE_H, role = "raised", edge = false })
+    local bar = W.Panel(panel, { height = TITLE_H, role = "raised", edge = false, art = "title" })
     bar:SetPoint("TOPLEFT", panel, "TOPLEFT", 1, -1)
     bar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -1, -1)
     W.DragHandle(bar, panel)
-    local label = W.Label(bar, title, { font = "title" })
+    local label = W.Label(bar, title, { font = "title", color = "accent" })
     label:SetPoint("LEFT", bar, "LEFT", PAD, 0)
-    local close = W.Button(bar, "x", 20, 18, { kind = "flat", onClick = function() panel:Hide() end })
+    local close = W.CloseButton(bar, function() panel:Hide() end)
     close:SetPoint("RIGHT", bar, "RIGHT", -4, 0)
-    W.Tooltip(close, function(tip) tip:AddLine("Close") tip:Show() end)
     panel:Hide()
     return panel
 end
@@ -322,9 +322,9 @@ local function BuildGridInto(page)
     grid.toolbar:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
     grid.toolbar:SetPoint("RIGHT", page, "RIGHT", 0, 0)
     local made = Toolbar(grid.toolbar, {
-        { text = "Scan", width = 60, kind = "accent", onClick = Scan,
+        { key = "scan", text = "Scan", width = 60, kind = "accent", onClick = Scan,
           tip = "Read everyone's buffs now. Out of combat only." },
-        { text = "Callout", width = 70, onClick = function() RC.Callout() end,
+        { key = "callout", text = "Callout", width = 70, onClick = function() RC.Callout() end,
           tip = "Say who is missing what in the announce channel, one line per fix (Raid Lead only). Grey cells are never named." },
         { text = "Missing", width = 70, onClick = function() RC.Missing() end,
           tip = "Print who is missing what, for you only." },
@@ -333,7 +333,7 @@ local function BuildGridInto(page)
         { key = "board", text = "Hide board", width = 80, kind = "flat", onClick = function() UI.ToggleBoard() end,
           tip = "The small board: only the members missing something. It stays up when this window closes." },
     })
-    grid.boardButton = made.board
+    grid.boardButton, grid.scan, grid.callout = made.board, made.scan, made.callout
     BoardLabel()
 
     grid.status = W.Label(page, "", { font = "small", color = "textDim" })
@@ -442,11 +442,11 @@ local function BuildBoard()
     header:SetPoint("TOPLEFT", board.status, "BOTTOMLEFT", 0, -4)
     header:SetPoint("RIGHT", board, "RIGHT", -PAD, 0)
     local h1 = Cell(header, BOARD_NAME_W - 4, "LEFT")
-    h1:SetRole("textDim")
+    h1:SetRole("heading")
     h1:SetText("Name")
     h1:SetPoint("LEFT", header, "LEFT", 4, 0)
     local h2 = Cell(header, listW - BOARD_NAME_W - 20, "LEFT")
-    h2:SetRole("textDim")
+    h2:SetRole("heading")
     h2:SetText("Missing")
     h2:SetPoint("LEFT", header, "LEFT", BOARD_NAME_W, 0)
 
@@ -505,7 +505,7 @@ ns.OnReady("raidcheck window", function()
     -- Takes the "check" tab from UI_Main's placeholder (whichever ready hook runs first).
     if ns.UI and ns.UI.AddTab then
         local ok, why = ns.UI.AddTab("check", "Raid check", BuildGridInto,
-            { refresh = RefreshGrid, onResize = ResizeGrid })
+            { refresh = RefreshGrid, spot = function(name) return grid and grid[name] end, onResize = ResizeGrid })
         if not ok then ns.Printf("the raid check tab was not added: %s.", tostring(why)) end
     end
     RC.OnChange("ui", function()

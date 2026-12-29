@@ -286,7 +286,7 @@ local function BuildPicker()
 end
 
 local function BuildHeader()
-    local header = CreateFrame("Frame", nil, page)
+    local header = W.Panel(page, { role = "raised", edge = false })
     header:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -TOP_HEADER)
     header:SetPoint("RIGHT", page, "RIGHT", 0, 0)
     header:SetHeight(20)
@@ -304,7 +304,7 @@ local function BuildHeader()
         -- As wide as the gap to the next heading, so two hover areas never overlap.
         local nextX = cols[i + 1] and cols[i + 1][2] or (col[2] + 180)
         cell:SetSize(math.max(20, nextX - col[2] - 4), 20)
-        local l = W.Label(cell, col[1], { font = "small", color = "textDim" })
+        local l = W.Label(cell, col[1], { font = "small", color = "heading" })
         l:SetPoint("LEFT", cell, "LEFT", 0, 0)
         cell:EnableMouse(true)
         Tip(cell, col[1], col[3])
@@ -332,12 +332,12 @@ local function BuildRow(i)
     })
     row.job:SetPoint("LEFT", row, "LEFT", X_JOB, 0)
 
-    row.up = W.Button(row, "^", 20, 20, {
+    row.up = W.Button(row, "^", 20, 20, { mark = "up",
         onClick = function() Edit(function(plan) UIRoles.MoveSeat(plan, row.iconIndex, -1) end) end,
     })
     row.up:SetPoint("LEFT", row, "LEFT", X_ORDER, 0)
     Tip(row.up, "Earlier", "Kill 2 becomes Kill 1, and Kill 1 becomes Kill 2.")
-    row.down = W.Button(row, "v", 20, 20, {
+    row.down = W.Button(row, "v", 20, 20, { mark = "down",
         onClick = function() Edit(function(plan) UIRoles.MoveSeat(plan, row.iconIndex, 1) end) end,
     })
     row.down:SetPoint("LEFT", row.up, "RIGHT", 4, 0)
@@ -444,5 +444,6 @@ end
 
 ns.OnReady("ui_roles", function()
     if IC_HEADLESS then return end
-    ns.UI.AddTab("roles", "Roles", UIRoles.Build, { refresh = UIRoles.Refresh })
+    ns.UI.AddTab("roles", "Roles", UIRoles.Build, { refresh = UIRoles.Refresh,
+        spot = function(name) return name == "seats" and rows[1] or controls[name] end })
 end)

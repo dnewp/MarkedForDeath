@@ -303,7 +303,7 @@ local function BuildLists(f)
     })
     f.answers:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + LEFT_W + GAP, -listTop)
 
-    f.queueLabel = W.Label(f, "Trade queue", { font = "title" })
+    f.queueLabel = W.Label(f, "Trade queue", { font = "title", color = "accent" })
     f.queueLabel:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -(40 + TOP_H + 14))
     f.queue = W.List(f, WIDTH - 2 * PAD, QUEUE_H, {
         columns = {
@@ -345,7 +345,7 @@ end
 local function Build()
     W = W or LibStub("LibICWidgets-1.0")
     local f = W.Panel(UIParent, { name = UILootMaster.NAME, width = WIDTH, height = HEIGHT, strata = "HIGH",
-        movable = true, onMoved = function(self)
+        movable = true, art = "window", onMoved = function(self)
             local fx, fy = W.GetPlace(self)
             if fx and ns.cdb and ns.cdb.windows then ns.cdb.windows.looter = { fx = fx, fy = fy } end
         end })
@@ -353,7 +353,7 @@ local function Build()
     if type(saved) == "table" and saved.fx then W.SetPlace(f, saved.fx, saved.fy)
     else f:SetPoint("CENTER", UIParent, "CENTER", 0, 40) end
     f:SetToplevel(true)
-    f.title = W.Label(f, "Master looter", { font = "title" })
+    f.title = W.Label(f, "Master looter", { font = "title", color = "accent" })
     f.title:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -12)
     f.close = W.Button(f, "Close", 60, 22, { kind = "flat", onClick = function() f:Hide() end })
     f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, -8)

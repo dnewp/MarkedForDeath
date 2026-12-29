@@ -455,20 +455,22 @@ local function Build()
     local w, h = UI.Size(saved, UI.MIN_W, UI.MIN_H, UIParent:GetWidth(), UIParent:GetHeight())
     frame = W.Panel(UIParent, {
         name = UI.NAME, width = w, height = h, strata = "MEDIUM", movable = true, onMoved = SavePlace,
+        art = "window",
     })
     frame:SetToplevel(true)
     frame:Hide()
 
-    local bar = W.Panel(frame, { height = UI.TITLE_H, role = "raised", edge = false })
+    local bar = W.Panel(frame, { height = UI.TITLE_H, role = "raised", edge = false, art = "title" })
     bar:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
     bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
     W.DragHandle(bar, frame)
     controls.title = W.Label(bar, "Marked For Death", { font = "title", color = "accent" })
-    controls.title:SetPoint("LEFT", bar, "LEFT", UI.PAD, 0)
+    local emblem = W.Emblem(bar)
+    emblem:SetPoint("LEFT", bar, "LEFT", UI.PAD, 0)
+    controls.title:SetPoint("LEFT", emblem, "RIGHT", 6, 0)
 
-    local close = W.Button(bar, "x", 20, 18, { kind = "flat", onClick = function() frame:Hide() end })
+    local close = W.CloseButton(bar, function() frame:Hide() end)
     close:SetPoint("RIGHT", bar, "RIGHT", -3, 0)
-    W.Tooltip(close, function(tip) tip:AddLine("Close") end)
 
     -- The switch sits in the title bar, not on a tab: the moment you want it you do not
     -- want to go looking for it.
@@ -481,6 +483,15 @@ local function Build()
         tip:AddLine(UI.IsEnabled() and "Turn Marked For Death off" or "Turn Marked For Death on")
         tip:AddLine("Off stops death calls, the chat cue and marking without unloading the addon.", 1, 1, 1, true)
         tip:AddLine("Rules, roles and settings are kept. Same as /mfd off and /mfd on.", 1, 1, 1, true)
+    end)
+
+    controls.tutorial = W.Button(bar, "Tutorial", 70, 18, { onClick = function()
+        if ns.OnboardingUI then ns.OnboardingUI.Show("welcome", true) end
+    end })
+    controls.tutorial:SetPoint("RIGHT", controls.switch, "LEFT", -8, 0)
+    W.Tooltip(controls.tutorial, function(tip)
+        tip:AddLine("Tutorial")
+        tip:AddLine("A short walk through the window for your part in the raid. Same as /mfd tutorial.", 1, 1, 1, true)
     end)
 
     controls.footer = W.Label(frame, "", { font = "small", color = "textDim" })
@@ -514,7 +525,11 @@ local function Build()
         PaintSwitch()
         PaintFooter()
     end)
-    frame:HookScript("OnHide", function() Listen(false) end)
+    frame:HookScript("OnHide", function()
+        Listen(false)
+        -- Closed, not merely covered by hiding the whole interface (Alt+Z).
+        if ns.OnboardingUI and not frame:IsShown() then ns.OnboardingUI.MainClosed() end
+    end)
 
     -- The "off" colour is baked into text: repaint it in the new theme's red.
     Theme.OnChange(function() UI.Refresh() end)
@@ -546,6 +561,19 @@ function UI.Open(key)
     frame:Show()
     frame:Raise()
     UI.Select(key or current or Saved().tab)
+end
+
+-- The widget a tutorial step points at, after the tab has put its page where it shows: the one the tab calls `name`, while it is there to
+-- be seen, else the tab's own button. nil before the window is built.
+function UI.Spot(key, name)
+    if not strip then return nil end
+    local tab = Find(key)
+    local spot = tab and tab.built and not tab.failed and name and tab.opts.spot or nil
+    if spot then
+        local ok, target = pcall(spot, name)
+        if ok and type(target) == "table" and target.IsVisible and target:IsVisible() then return target end
+    end
+    return strip.buttons[key]
 end
 
 function UI.Close()
