@@ -54,6 +54,7 @@ local wanted = {}                  -- [key] = true while something wants live ev
 local isLive = false
 local pending = false
 local lastCalloutAt = -CALLOUT_GAP
+local drinkToken = 0               -- only the newest read's drink timer fires
 
 -- A client function, called guarded: nil when it is missing or throws.
 local function Ask(fn, ...)
@@ -84,7 +85,13 @@ local function Facts()
     }
 end
 
--- One member's helpful auras as { id, name, icon } (secret = true when the id is hidden),
+-- Seconds since an aura went on, from its duration and end time, or nil.
+function RC.Elapsed(duration, ends, now)
+    if type(duration) ~= "number" or type(ends) ~= "number" or duration <= 0 then return nil end
+    return duration - (ends - now)
+end
+
+-- One member's helpful auras as { id, name, icon, elapsed } (secret = true when the id is hidden),
 -- or nil when nothing could be read.
 local function ReadUnit(unit)
     local api = C_UnitAuras
@@ -97,7 +104,10 @@ local function ReadUnit(unit)
         if type(data) ~= "table" then break end
         local id = Readable(data.spellId)
         if type(id) == "number" then
-            list[#list + 1] = { id = id, name = Readable(data.name), icon = Readable(data.icon) }
+            list[#list + 1] = {
+                id = id, name = Readable(data.name), icon = Readable(data.icon),
+                elapsed = RC.Elapsed(Readable(data.duration), Readable(data.expirationTime), GetTime()),
+            }
         else
             list[#list + 1] = { secret = true }
         end
@@ -145,6 +155,16 @@ local function Notify()
         local ok, err = pcall(fn, snapshot)
         if not ok then ns.Debug("raid check listener failed: " .. tostring(err)) end
     end
+end
+
+-- Reads once more when a drinker's time for Well Fed runs out, while live events are wanted.
+local function RecheckDrinkers(states)
+    drinkToken = drinkToken + 1
+    local token, left = drinkToken, Model.DrinkRecheck(states)
+    if not left or not (C_Timer and C_Timer.After) then return end
+    C_Timer.After(left + 0.1, function()
+        if token == drinkToken and isLive then RC.Scan("change") end
+    end)
 end
 
 --[[
@@ -201,6 +221,7 @@ function RC.Scan(reason)
         ctx = ctx,
         rows = Model.Rows(members, states, extras, ctx),
     }
+    RecheckDrinkers(states)
     Notify()
     return true
 end
@@ -252,6 +273,8 @@ local function SetLive(on)
         ns.Events.On("GROUP_ROSTER_UPDATE", KEY, Soon)
         ns.Events.On("PLAYER_REGEN_DISABLED", KEY, OnPull)
         ns.Events.On("PLAYER_REGEN_ENABLED", KEY, Soon)
+        -- A drinker's timer does nothing while no one is looking, so read them again now.
+        if snapshot and Model.DrinkRecheck(snapshot.states) then Soon() end
     else
         ns.Events.Off("UNIT_AURA", KEY)
         ns.Events.Off("GROUP_ROSTER_UPDATE", KEY)
@@ -323,7 +346,12 @@ local function Missing()
         end
         if row.unknown > 0 then unknown = unknown + 1 end
     end
-    if not anyone then ns.Print("everyone has everything the group can give.") end
+    local eating = Model.EatingCount(snap.rows)
+    if eating > 0 then
+        ns.Printf("%d %s eating or drinking, no Well Fed yet.", eating, eating == 1 and "member is" or "members are")
+    elseif not anyone then
+        ns.Print("everyone has everything the group can give.")
+    end
     if unknown > 0 then
         ns.Printf("|cff999999%d %s could not be read in full (out of sight, offline or hidden).|r",
             unknown, unknown == 1 and "member" or "members")

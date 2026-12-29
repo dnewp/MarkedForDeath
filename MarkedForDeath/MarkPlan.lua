@@ -28,6 +28,10 @@ local Seats = ns.Seats
 MarkPlan.LIMIT = 255          -- bytes of macrotext per button, until P7
 MarkPlan.LONG_LIMIT = 1023    -- bytes, if P7 says longer macrotext runs
 MarkPlan.RESTORE = "/targetlasttarget"
+-- Before every name. /targetexact leaves the target alone when it finds nothing, so without
+-- this the /tm after it marks whoever was targeted: a boss, or the player being healed. The
+-- ~ does not stop that, since an icon set earlier in the same press has not come back yet.
+MarkPlan.DROP = "/cleartarget"
 
 -- The unit hint a step may carry: a nameplate token paired with the GUID it named when
 -- seen. Never target, mouseover, focus, partyNtarget or any other token that follows
@@ -41,7 +45,8 @@ end
 
 --[[
 alloc: Allocator.Compute's answer. Returns steps in seat order (Kill 1 = Skull first, then
-the other jobs; a lent icon after the seats of its job) and the keys left out because the
+the other jobs; every lent icon last, so a loan is the first thing cut from a press that is
+too long, never a sheep somebody is there to hold) and the keys left out because the
 mob has no name a macro can target (an id-only rule, or a name that was secret).
 step = { icon, iconName, name, guid, unit, key, intent, seatLabel, owner, borrowed }
 ]]
@@ -62,6 +67,7 @@ function MarkPlan.Steps(alloc)
         end
     end
     table.sort(steps, function(a, b)
+        if (a.borrowed == true) ~= (b.borrowed == true) then return not a.borrowed end
         local sa = { intent = a.borrowed and "KILL" or a.intent, ordinal = a.ordinal, icon = a.icon }
         local sb = { intent = b.borrowed and "KILL" or b.intent, ordinal = b.ordinal, icon = b.icon }
         if sa.intent ~= sb.intent or sa.ordinal ~= sb.ordinal then return Seats.Before(sa, sb) end
@@ -73,7 +79,7 @@ function MarkPlan.Steps(alloc)
 end
 
 local function Pair(step)
-    return "/targetexact " .. step.name .. "\n/tm ~" .. step.icon
+    return MarkPlan.DROP .. "\n/targetexact " .. step.name .. "\n/tm ~" .. step.icon
 end
 
 -- Fits as many whole pairs as `limit` bytes allow, with `tail` (a closing line) kept room

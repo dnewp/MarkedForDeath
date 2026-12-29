@@ -15,7 +15,7 @@ ever touch your own saved set (db.rules[key]); a rule from someone else is kept 
 with "Keep a copy". Every edit calls ns.Comms.RulesChanged() so the group hears of it.
 
     UIRules.KeyChoices(db, names)      the instance picker's { value, label } list
-    UIRules.Items(merged, mine, sources)  list rows in rank order
+    UIRules.Items(merged, mine, sources, marks)  list rows in rank order
     UIRules.Add(set, text, intent)     a rule from a typed name or npc id, last in the order
     UIRules.KnownMobs(key, byInstance, likely)  the mobs Find lists, likely ones last and marked
     UIRules.Search(mobs, query, set)   those whose name holds the typed text; listed ones marked
@@ -91,16 +91,19 @@ function UIRules.KeyChoices(db, names, pending)
 end
 
 -- merged: the set shown; mine: your saved set (or nil); sources: { [key] = owner }.
--- Returns { { key, rule, pos, mine, from }, ... } in rank order. `from` is set only for a
--- rule that is not yours.
-function UIRules.Items(merged, mine, sources)
+-- marks: MarkButtons.Marks' answer, or nil. Returns { { key, rule, pos, mine, from, icon,
+-- why }, ... } in rank order. `from` is set only for a rule that is not yours; `why` only for
+-- one that gets no icon.
+function UIRules.Items(merged, mine, sources, marks)
     local _, ranked = Rules.Ranked(merged or {})
     local out = {}
     for i, entry in ipairs(ranked) do
         local isMine = mine ~= nil and mine[entry.key] ~= nil
+        local mark = marks and marks[entry.key] or {}
         out[i] = {
             key = entry.key, rule = entry.rule, pos = i, mine = isMine,
             from = (not isMine) and (sources and sources[entry.key] or entry.rule.from or "someone else") or nil,
+            icon = mark.icon, why = mark.why,
         }
     end
     return out
@@ -355,9 +358,10 @@ function UIRules.Note(view)
         return n .. " " .. Util.Plural(n, "rule") .. " for an instance that is not open yet. "
             .. "They move to it the first time you go in.", "textDim"
     end
-    local total, theirs = #(view.items or {}), 0
+    local total, theirs, unmarked = #(view.items or {}), 0, 0
     for _, item in ipairs(view.items or {}) do
         if not item.mine then theirs = theirs + 1 end
+        if item.why then unmarked = unmarked + 1 end
     end
     if total == 0 then
         return "No rules for " .. tostring(view.label) .. " yet: add a mob above or paste a list.", "textDim"
@@ -365,6 +369,9 @@ function UIRules.Note(view)
     local text = total .. " " .. Util.Plural(total, "rule") .. ", top first"
     if theirs > 0 then text = text .. "; " .. theirs .. " from the group in amber (yours win)" end
     if (view.selected or 0) > 0 then text = text .. "; " .. view.selected .. " chosen" end
+    if unmarked > 0 then
+        return text .. "; " .. unmarked .. (unmarked == 1 and " gets" or " get") .. " no mark (hover to see why).", "warn"
+    end
     return text .. ".", "textDim"
 end
 
@@ -928,6 +935,11 @@ local function BuildList(width, height)
                     if item.rule.name then return item.rule.name, item.mine and "text" or "warn" end
                     return "npc " .. tostring(item.rule.npcID) .. " (no name yet)", "textDim"
                 end },
+            { key = "mark", label = "Mark", width = 52, tip = "The icon Mark pack gives it with this group",
+                text = function(item)
+                    if item.icon then return ns.UIAssignments.IconText(item.icon) end
+                    return item.why and "no mark" or "", "warn"
+                end },
             { key = "job", label = "Job", width = 84, text = function(item) return JobText(item.rule) end },
             { key = "fallback", label = "Else", width = 70, tip = "The job taken when no seat of its own is free",
                 text = function(item)
@@ -971,6 +983,7 @@ local function BuildList(width, height)
             tip:AddLine(rule.name or ("npc " .. tostring(rule.npcID)))
             tip:AddLine("Job: " .. JobText(rule) .. (rule.fallback and (", else " .. CC.INTENTS[rule.fallback].label) or ""),
                 1, 1, 1)
+            if item.why then tip:AddLine("No mark: " .. item.why .. ".", 1, 0.67, 0, true) end
             if rule.npcID then tip:AddLine("npc id " .. rule.npcID, 1, 1, 1) end
             if rule.maxCount then tip:AddLine("At most " .. rule.maxCount .. " marked at once", 1, 1, 1) end
             tip:AddLine(item.mine and "Yours." or ("From " .. tostring(item.from) .. "; yours win."), 0.7, 0.7, 0.7)
@@ -1044,7 +1057,8 @@ function UIRules.Refresh()
     controls.bulkFallback:SetLabel("Set else")
 
     local merged, sources = Shown(key)
-    local items = UIRules.Items(merged, Mine(key, false), sources)
+    local marks = not legacy and ns.MarkButtons.MarksFor(key, merged) or nil
+    local items = UIRules.Items(merged, Mine(key, false), sources, marks)
     for k in pairs(chosen) do
         if merged[k] == nil then chosen[k] = nil end
     end

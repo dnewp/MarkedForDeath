@@ -3,6 +3,16 @@
 Each release has a section headed `## <version>`. The release workflow posts that section
 as the changelog on CurseForge and on the GitHub release, and stops if it is missing.
 
+## 0.7.10
+
+- Mark pack: a mob on your Rules list that isn't nearby no longer puts its icon on whoever you had targeted.
+- Mark pack: when you have more kills than kill icons, spare icons are used for the extra ones.
+- Rules tab: a new Mark column shows the icon each mob will get, or "no mark" with the reason when you hover.
+- Raid check: someone drinking a buff tea or smoothie shows as drinking instead of missing food. If Well Fed hasn't come after 12 seconds, they show as missing food again.
+- Raid check: more Well Fed buffs are recognised when the game isn't in English.
+- `/mfd check missing` no longer says everyone has everything while someone is still eating or drinking.
+- Added Broodweaver Arrax (Barrow Deeps) to the mob list.
+
 ## 0.7.9
 
 - Elder Tangleclaw (Barrow Deeps): Fire, Water, Wind and Earth Totem and Crushing Waters are now in Find on the Rules tab, so you can put them in your kill order.

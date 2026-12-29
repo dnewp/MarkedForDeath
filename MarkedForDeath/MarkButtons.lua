@@ -10,11 +10,13 @@ IC_HEADLESS.
 
 Pure: the plan turned into macro text
     MarkButtons.NAMES                         the buttons' global names (Bindings.xml uses them)
-    MarkButtons.Entries(steps, words)         one { "/targetexact Name", "/tm ~8" } pair per step
+    MarkButtons.Entries(steps, words)         one { "/cleartarget", "/targetexact Name", "/tm ~8" } per step
     MarkButtons.PackText(steps, words, limit) Mark pack's text, the steps kept, the steps dropped
     MarkButtons.RemarkText(steps, words, limit, clearName)   "/click MFDClear" then the pack
     MarkButtons.ClearTargetText(words)        "/tm 0": the fallback clear, target only
     MarkButtons.Plan(input)                   everything a rebuild writes, from the rules
+    MarkButtons.Marks(plan, rules)            the icon each rule gets, or why it gets none
+    MarkButtons.MarksFor(key, rules)          the same for an instance's seats and this group
     MarkButtons.KeySet(keys)                  saved keys to the override set Secure.Bind takes
     MarkButtons.ParseKeys(rest, keys)         what /mfd keys asks for
     MarkButtons.KeyText(key)                  "CTRL-1" as "Ctrl-1"
@@ -68,7 +70,7 @@ MB.LABELS = {
     cleartarget = "Clear target",
 }
 
-local ENGLISH = { mark = "/tm", exact = "/targetexact", click = "/click" }
+local ENGLISH = { mark = "/tm", exact = "/targetexact", click = "/click", drop = MarkPlan.DROP }
 
 local function WordsOr(words)
     words = words or {}
@@ -76,6 +78,7 @@ local function WordsOr(words)
         mark = words.mark or ENGLISH.mark,
         exact = words.exact or ENGLISH.exact,
         click = words.click or ENGLISH.click,
+        drop = words.drop or ENGLISH.drop,
     }
 end
 
@@ -84,12 +87,13 @@ end
 --------------------------------------------------------------------------------
 
 -- steps: MarkPlan.Steps. words: Secure.Words() (the client's slash words; the probe found a
--- literal /tm may not work where the client renames it). Returns one line pair per step.
+-- literal /tm may not work where the client renames it). Returns the lines of each step;
+-- they stay together. The first drops the target, so a name not found marks nobody.
 function MB.Entries(steps, words)
     words = WordsOr(words)
     local entries = {}
     for i, step in ipairs(steps or {}) do
-        entries[i] = { words.exact .. " " .. step.name, words.mark .. " ~" .. step.icon }
+        entries[i] = { words.drop, words.exact .. " " .. step.name, words.mark .. " ~" .. step.icon }
     end
     return entries
 end
@@ -151,6 +155,7 @@ input = {
     words     Secure.Words()
     limit     bytes per macro (Secure.MACRO_LIMIT when nil)
 }
+A spare crowd control icon is lent to a kill past the last kill seat, unless it is Kept.
 Blind (spec 5.2): each rule stands for one mob, since one /targetexact marks one mob per
 press. Returns {
     steps       the steps Mark pack holds, Skull first
@@ -170,7 +175,7 @@ function MB.Plan(input)
         return out
     end
     local seats = Seats.Resolve(input.plan or {}, input.members or {})
-    local alloc = Allocator.Blind(input.rules or {}, seats, { lend = false, held = input.held })
+    local alloc = Allocator.Blind(input.rules or {}, seats, { lend = true, held = input.held })
     local steps, nameless = MarkPlan.Steps(alloc)
     for _, key in ipairs(alloc.skipped or {}) do nameless[#nameless + 1] = key end
     local text, kept, dropped = MB.PackText(steps, input.words, input.limit)
@@ -179,6 +184,21 @@ function MB.Plan(input)
     out.remark = MB.RemarkText(kept, input.words, input.limit)
     out.cleartarget = MB.ClearTargetText(input.words)
     out.fingerprint = MarkPlan.Fingerprint(kept)
+    return out
+end
+
+-- plan: MB.Plan's answer for `rules`. Returns { [ruleKey] = { icon } or { why } }, why being
+-- plain words for a player. A Never mark rule has no entry: no icon is what it asks for.
+function MB.Marks(plan, rules)
+    local out = {}
+    local function Why(key, why) if key ~= nil and not out[key] then out[key] = { why = why } end end
+    for _, step in ipairs(plan.steps or {}) do out[step.key] = { icon = step.icon } end
+    for _, step in ipairs(plan.dropped or {}) do Why(step.key, "the list is too long for one press") end
+    for _, key in ipairs(plan.nameless or {}) do Why(key, "it has no name to target, only an npc id") end
+    for _, unmet in ipairs(plan.unmet or {}) do Why(unmet.key, "nobody here has a free seat for that job") end
+    for key, rule in pairs(rules or {}) do
+        if rule.intent == "IGNORE" then out[key] = nil else Why(key, "there is no icon left for it") end
+    end
     return out
 end
 
@@ -519,6 +539,16 @@ local function Input()
         held = Ledger.Held(led),
         words = Secure.Words(),
     }
+end
+
+-- For the Rules tab, which may show an instance the player is not in. Worked out as if the
+-- addon were on, and without the icons already on mobs: it is about the rules, not the pull.
+function MB.MarksFor(key, rules)
+    local roster = ns.UI and ns.UI.Roster and ns.UI.Roster() or nil
+    return MB.Marks(MB.Plan({
+        rules = rules, plan = (Seats.PlanFor(ns.db, key)), members = roster and roster.members or {},
+        words = Secure.Words(),
+    }), rules)
 end
 
 -- The Raid Lead sends what Mark pack holds, so every panel in the raid agrees.

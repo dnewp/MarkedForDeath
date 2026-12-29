@@ -14,7 +14,7 @@ Where the plan comes from, first that answers:
     2. The Raid Lead's published plan (ns.Comms.Published), when that is someone else, so
        every panel in the raid agrees.
     3. A preview worked out here from the rules and seats of this instance, blind (each
-       rule stands for one mob, as a press marks by name), with no icons lent.
+       rule stands for one mob, as a press marks by name), with spare icons lent to extra kills.
 
 THE MARKING SLOT (lane B). The tab's toolbar keeps a bar on the left for the Mark pack,
 Clear and Re-mark buttons, and a one-line guide row under it for the Mark guide. Until
@@ -62,7 +62,7 @@ end
 -- Returns steps (MarkPlan.Steps) and the allocation (its unmet and skipped lists).
 function UIA.Preview(plan, merged, members)
     local seats = Seats.Resolve(plan or {}, members or {})
-    local alloc = Allocator.Blind(merged or {}, seats, { lend = false })
+    local alloc = Allocator.Blind(merged or {}, seats, { lend = true })
     return (MarkPlan.Steps(alloc)), alloc
 end
 

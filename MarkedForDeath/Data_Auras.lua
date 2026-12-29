@@ -17,6 +17,7 @@ Every id carries where it came from, so a wrong one can be traced:
     vuhdo   VuhDo/Flavors/Forever (Shadow Protection ranks). Ids only.
     dbcache The client's hotfix cache (_forever_\Cache\ADB\enUS\DBCache.bin): the Forever
             "Endless" line, item and buff named alike (recon-data-sources section 2).
+    client  The Forever client's own spell table (SpellName, build 71619), matched by name.
     probe   Seen on this client by MFDProbe (MFDProbeDB.capture.auras, 2026-11-05).
     classic The classic-era id, not yet seen on Forever. Forever reuses classic ids for
             vanilla content (recon), but Well Fed (1248688) and Minor Arcane Elixir
@@ -29,6 +30,7 @@ Every id carries where it came from, so a wrong one can be traced:
     Auras.CONSUMABLES  [spellId] = { kind = "flask" | "elixir", slot, name, src }
     Auras.FOOD         [spellId] = { name, src }; FOOD_ICON and FOOD_NAMES are fallbacks
     Auras.EATING       spell ids of sitting down to eat; EATING_ICON and EATING_NAMES are fallbacks
+    Auras.DRINKING     spell ids of drinking, water and buff tea alike; DRINKING_NAMES is the fallback
     Auras.IGNORED      [spellId] = name: consumables that are not raid preparation
     Auras.FALLBACK     name rules for an aura whose id is not listed
     Auras.Lookup()     spellId -> what it is, built once from the tables above
@@ -154,6 +156,17 @@ Auras.FOOD = {
     [18141] = { name = "Blessed Sunfruit Juice", src = "eui" },
 }
 
+-- Every other spell the client (build 71619, SpellName) calls Well Fed, by id so a client in
+-- any language is read. 1249907, 1249926 and 1249927 come from buff teas and smoothies.
+for _, id in ipairs({
+    19706, 19708, 19709, 19710, 19711, 24799, 24870, 25694, 25941,
+    1225778, 1225779, 1225780, 1225782, 1248406, 1248420, 1248421, 1248422, 1249519,
+    1249520, 1249521, 1249523, 1249907, 1249926, 1249927, 1283082, 1294007, 1302064,
+    1319310,
+}) do
+    Auras.FOOD[id] = { name = "Well Fed", src = "client" }
+end
+
 -- Every food buff wears this icon (EllesmereUIAuraBuffReminders reads food by it).
 Auras.FOOD_ICON = 136000
 Auras.FOOD_NAMES = { ["Well Fed"] = true }
@@ -161,16 +174,28 @@ Auras.FOOD_NAMES = { ["Well Fed"] = true }
 -- Sitting down to eat: every spell the client (build 71427, SpellName and SpellMisc) calls
 -- "Food" or "Refreshment", plain and buff food alike. It is not a food buff: the grid shows
 -- it as eating, not as has-food and not as missing, since Well Fed comes after about ten
--- seconds of eating. Drinking ("Drink") is not here: it never gives Well Fed. Nearly all of
--- them wear the fork and knife icon, 134062, which with the names catches one not listed.
+-- seconds of eating. Nearly all of them wear the fork and knife icon, 134062, which with the
+-- names catches one not listed. The last 13 are "Nutritious Drink", the spell a buff tea or
+-- smoothie casts: its flags say hidden, so it is here only in case the client does show it.
 Auras.EATING = {
     433, 434, 435, 1127, 1129, 1131, 2639, 5004, 5005, 5006, 5007, 6410, 7737, 10256, 10257,
     18229, 18230, 18231, 18232, 18233, 18234, 22731, 24005, 24707, 24800, 24869, 25660, 25695,
     25700, 25702, 25886, 25888, 26260, 26401, 26472, 26474, 28616, 29008, 29073, 167152,
     446713, 470362, 470369, 1225769, 1225771, 1225772, 1225774, 1226808,
+    1249906, 1249914, 1249915, 1249916, 1249917, 1249918, 1249919, 1249920, 1249921, 1249922,
+    1249923, 1249924, 1249925,
 }
 Auras.EATING_ICON = 134062
 Auras.EATING_NAMES = { ["Food"] = true, ["Refreshment"] = true }
+
+-- Drinking: every spell the client (build 71619) calls "Drink". A buff tea or smoothie shows
+-- the same aura as plain water, then gives Well Fed at ten seconds, so for the first
+-- RaidCheckModel.DRINK_WINDOW seconds a drinker may be about to get it.
+Auras.DRINKING = {
+    430, 431, 432, 1133, 1135, 1137, 10250, 22734, 24355, 25696, 26261, 26402, 26473, 26475,
+    29007, 446714, 468767, 1330734,
+}
+Auras.DRINKING_NAMES = { ["Drink"] = true }
 
 --------------------------------------------------------------------------------
 -- Name fallbacks for unlisted ids
@@ -202,7 +227,8 @@ Auras.FALLBACK = {
 --[[
 Returns ids, problems. `ids` maps every listed spell id to what it is:
     { what = "buff", key }  { what = "blessing", key }  { what = "flask" | "elixir", slot, name }
-    { what = "food", name }  { what = "eating" }  { what = "ignored", name }
+    { what = "food", name }  { what = "eating" }  { what = "drinking" }
+    { what = "ignored", name }
 `problems` lists every id claimed twice, as text. Built from `data` (Auras by default),
 so a case hands in its own tables.
 ]]
@@ -233,6 +259,9 @@ function Auras.Index(data)
     end
     for _, id in ipairs(data.EATING or {}) do
         Claim(id, { what = "eating" }, "eating")
+    end
+    for _, id in ipairs(data.DRINKING or {}) do
+        Claim(id, { what = "drinking" }, "drinking")
     end
     for id, name in pairs(data.IGNORED or {}) do
         Claim(id, { what = "ignored", name = name }, "ignored " .. name)

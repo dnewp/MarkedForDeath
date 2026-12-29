@@ -37,6 +37,12 @@ local function TakeSeat(seats, intent, used, skipLastResort)
     return nil
 end
 
+-- Only a kill may take a lent icon. A crowd control call nobody can do, with no fallback of
+-- Kill, gets nothing: marking it would tell the raid to kill what somebody meant to hold.
+local function KillsOnLoan(rule)
+    return rule ~= nil and (rule.intent == "KILL" or rule.fallback == "KILL")
+end
+
 local function CountKey(rule, candidate)
     return Rules.Key(rule) or candidate.key
 end
@@ -98,8 +104,16 @@ function Allocator.Compute(input)
     for _, key in ipairs(Util.SortedKeys(held)) do
         local candidate, icon = byCandidateKey[key], held[key]
         if candidate and type(icon) == "number" and icon >= 1 and icon <= 8 and not used[icon] then
-            local seat = seats.byIcon[icon]
-            Record(candidate, icon, seat and seat.intent or "MANUAL", seat, rules[key], { held = true })
+            local seat, rule = seats.byIcon[icon], rules[key]
+            -- A lent icon read back off its mob is still a loan, not the job of the seat it
+            -- came from, unless that job is the rule's own and somebody can do it.
+            local loan = input.lend and seat and seat.intent ~= "KILL" and not seat.reserved
+                and KillsOnLoan(rule) and not (seat.intent == rule.intent and seat.owner)
+            if loan then
+                Record(candidate, icon, "KILL", nil, rule, { held = true, borrowed = true })
+            else
+                Record(candidate, icon, seat and seat.intent or "MANUAL", seat, rule, { held = true })
+            end
         end
     end
 
@@ -158,7 +172,7 @@ function Allocator.Compute(input)
         local nextSpare = 1
         for _, entry in ipairs(eligible) do
             if nextSpare > #spare then break end
-            if not byKey[entry.candidate.key] and UnderMax(entry) then
+            if not byKey[entry.candidate.key] and KillsOnLoan(entry.rule) and UnderMax(entry) then
                 local seat = spare[nextSpare]
                 nextSpare = nextSpare + 1
                 if seat.intent == "KILL" then

@@ -513,6 +513,28 @@ T.Case("Allocator: a lent icon never takes Moon from a mob about to be sheeped",
     T.Eq(alloc.byKey.e.icon, TRIANGLE, "a spare seat 1 (Triangle) is lent instead")
 end)
 
+T.Case("Allocator: a crowd control call nobody can do is not lent an icon as a kill", function()
+    local set = Set({ { "Mage", "SHEEP", 10 }, { "Priest", "SHEEP", 20, { fallback = "KILL" } } })
+    local alloc = Alloc(set, Mobs({ { "m", "Mage" }, { "p", "Priest" } }), {}, { lend = true })
+    T.Eq(alloc.byKey.m, nil, "no mage and no fallback: no icon, rather than a sheep called as a kill")
+    T.Eq(alloc.byKey.p.icon, SKULL, "a fallback of Kill still takes a kill seat")
+    T.Eq(#alloc.unmet, 2, "both still reported")
+end)
+
+T.Case("Allocator: a lent icon read back off its mob is still a loan", function()
+    local set = Set({ { "Monk", "KILL", 10 }, { "Mage", "SHEEP", 20 } })
+    local mobs = Mobs({ { "a", "Monk" }, { "m", "Mage" } })
+    local ice = { Member("Ice", "MAGE") }
+    local alloc = Alloc(set, mobs, ice, { lend = true, held = { a = MOON } })
+    T.Eq(alloc.byKey.a.icon, MOON, "it keeps the icon")
+    T.Eq(alloc.byKey.a.intent, "KILL", "still a kill, not Sheep 1")
+    T.Eq(alloc.byKey.a.borrowed, true, "still lent")
+    T.Eq(alloc.byKey.a.owner, nil, "the mage is not told to sheep it")
+    alloc = Alloc(set, mobs, ice, { lend = true, held = { m = MOON } })
+    T.Eq(alloc.byKey.m.intent, "SHEEP", "a held sheep is still a sheep")
+    T.Eq(alloc.byKey.m.owner, "Ice", "with its mage")
+end)
+
 T.Case("Allocator: held icons stay; a lost mob ranks after the pack; order-free", function()
     local set = Set({ { "Monk" } })
     local alloc = Alloc(set, Mobs({ { "a", "Monk" }, { "b", "Monk" } }), {}, { held = { b = SKULL } })
@@ -581,27 +603,30 @@ T.Case("Elder Tangleclaw's kill order: a pasted list marks all five in one press
         T.Eq(#ns.Mobs.Find(rule.name), 1, rule.name .. " is in the mob data once")
         T.Eq(ns.Mobs.Find(rule.name)[1].instance, 3052, rule.name .. " is in Barrow Deeps")
     end
-    local steps = MarkPlan.Steps(Allocator.Blind(set, Seats.Resolve(Plan(), {}), { lend = true }))
+    -- The plan the button is given, not a hand-built one: a press is what has to mark all five.
+    local pack = ns.MarkButtons.Plan({ rules = set, plan = Plan(), members = {},
+        words = { mark = "/tm", exact = "/targetexact", click = "/click" } })
+    local steps = pack.steps
     local got = {}
     for i, step in ipairs(steps) do got[i] = step.name .. " " .. step.iconName end
     T.Eq(table.concat(got, ", "),
         "Fire Totem Skull, Water Totem Cross, Crushing Waters Square, Wind Totem Circle, Earth Totem Moon", "icons")
-    local _, dropped = MarkPlan.Build(steps, MarkPlan.LIMIT)
-    T.Eq(#dropped, 0, "all five fit one press")
+    T.Eq(#pack.dropped, 0, "all five fit one press")
+    T.True(pack.pack:find("/targetexact Earth Totem\n/tm ~5", 1, true) ~= nil, "Earth Totem is in the macro, on Moon")
 end)
 
 T.Case("MarkPlan.Build: exact text, cut on a whole pair, dropped listed", function()
     local steps = StepsFor({ "Scarlet Monk", "Scarlet Sorcerer" })
     local text, dropped = MarkPlan.Build(steps)
-    T.Eq(text, "/targetexact Scarlet Monk\n/tm ~8\n/targetexact Scarlet Sorcerer\n/tm ~7\n/targetlasttarget", "the macro")
+    T.Eq(text, "/cleartarget\n/targetexact Scarlet Monk\n/tm ~8\n/cleartarget\n/targetexact Scarlet Sorcerer\n/tm ~7\n/targetlasttarget", "the macro")
     T.Eq(#dropped, 0, "all fit")
 
     steps = StepsFor({ "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2", "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3",
         "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4", "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa5", "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa6" })
     text, dropped = MarkPlan.Build(steps, 255)
     T.True(#text <= 255, "within 255 bytes: " .. #text)
-    T.Eq(#dropped, 2, "four pairs fit, two dropped")
-    T.Eq(dropped[1].name, "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa5", "the dropped ones in order")
+    T.Eq(#dropped, 3, "three fit, three dropped")
+    T.Eq(dropped[1].name, "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4", "the dropped ones in order")
     T.True(text:sub(-17) == "/targetlasttarget", "still restores the target")
     T.Eq(select(2, text:gsub("/targetexact", "")), select(2, text:gsub("/tm ~", "")), "never half a pair")
 
@@ -627,14 +652,14 @@ T.Case("MarkPlan.Split: chained buttons, the click counted, restore at the end",
 
     pages, dropped = MarkPlan.Split(steps, 255, { "MFDMarkPack" })
     T.Eq(#pages, 1, "one button")
-    T.Eq(#dropped, 2, "the rest dropped")
+    T.Eq(#dropped, 3, "the rest dropped")
     T.Eq(#MarkPlan.Split({}, 255, { "A" }), 0, "an empty plan has no pages")
 end)
 
 T.Case("MarkPlan: clear and re-mark text", function()
     T.Eq(MarkPlan.ClearText(), "/tm 0", "clear the target")
     local text = MarkPlan.RemarkText(StepsFor({ "Monk" }), 255, "MFDClear")
-    T.Eq(text, "/click MFDClear\n/targetexact Monk\n/tm ~8\n/targetlasttarget", "clear then mark")
+    T.Eq(text, "/click MFDClear\n/cleartarget\n/targetexact Monk\n/tm ~8\n/targetlasttarget", "clear then mark")
     T.Eq(MarkPlan.RemarkText({}, 255, "MFDClear"), "/click MFDClear", "nothing to mark: just the clear")
 end)
 

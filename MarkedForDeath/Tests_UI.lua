@@ -409,6 +409,9 @@ T.Case("UIRules.Note: counts, the group's share, the choice, and the leftover wa
     local note = UIRules.Note({ label = "X", items = items, selected = 2 })
     T.True(note:find("3 rules", 1, true) and note:find("1 from the group", 1, true) and note:find("2 chosen", 1, true),
         "all three counts")
+    local short, shortRole = UIRules.Note({ label = "X", items = { { mine = true }, { mine = true, why = "no icon left" } } })
+    T.True(short:find("1 gets no mark", 1, true) ~= nil, "a rule with no icon is said out loud")
+    T.Eq(shortRole, "warn", "in amber")
     T.True(UIRules.Note({ label = "Deadmines", items = {} }):find("No rules for Deadmines", 1, true), "empty")
     local legacy, role = UIRules.Note({ legacy = true })
     T.True(legacy:find("Move here", 1, true), "a leftover says how to move it")

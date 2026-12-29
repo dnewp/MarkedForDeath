@@ -69,7 +69,7 @@ end
 T.Case("MarkButtons.PackText: Skull first, one targetexact and tm pair per step, target put back", function()
     local steps = { Step(SKULL, "Scarlet Sorcerer"), Step(CROSS, "Scarlet Monk") }
     local text, kept, dropped = MB.PackText(steps, WORDS)
-    T.Eq(text, "/targetexact Scarlet Sorcerer\n/tm ~8\n/targetexact Scarlet Monk\n/tm ~7\n/targetlasttarget", "the macro")
+    T.Eq(text, "/cleartarget\n/targetexact Scarlet Sorcerer\n/tm ~8\n/cleartarget\n/targetexact Scarlet Monk\n/tm ~7\n/targetlasttarget", "the macro")
     T.Eq(#kept, 2, "both held")
     T.Eq(#dropped, 0, "nothing dropped")
     T.Eq(MB.PackText({}, WORDS), "", "an empty plan is empty text")
@@ -77,8 +77,8 @@ end)
 
 T.Case("MarkButtons.PackText: the client's own slash words, English when missing", function()
     local text = MB.PackText({ Step(SKULL, "Ogre") }, { mark = "/zm", exact = "/zx" })
-    T.Eq(text, "/zx Ogre\n/zm ~8\n/targetlasttarget", "the words handed in")
-    T.Eq((MB.PackText({ Step(SKULL, "Ogre") }, nil)), "/targetexact Ogre\n/tm ~8\n/targetlasttarget", "English")
+    T.Eq(text, "/cleartarget\n/zx Ogre\n/zm ~8\n/targetlasttarget", "the words handed in")
+    T.Eq((MB.PackText({ Step(SKULL, "Ogre") }, nil)), "/cleartarget\n/targetexact Ogre\n/tm ~8\n/targetlasttarget", "English")
     T.Eq(MB.ClearTargetText({ mark = "/zm" }), "/zm 0", "clear target uses the mark word")
     T.Eq(MB.ClearTargetText(), "/tm 0", "and /tm by default")
 end)
@@ -97,7 +97,7 @@ T.Case("MarkButtons.PackText: cut on a whole pair inside the limit, the rest dro
     T.True(text:sub(-#"/targetlasttarget") == "/targetlasttarget", "still ends by putting the target back")
     local lines = {}
     for line in text:gmatch("[^\n]+") do lines[#lines + 1] = line end
-    T.Eq(#lines, #kept * 2 + 1, "whole pairs only")
+    T.Eq(#lines, #kept * 3 + 1, "whole steps only")
 
     local tiny, k2, d2 = MB.PackText(steps, WORDS, 20)
     T.Eq(tiny, "", "nothing fits: no text")
@@ -108,7 +108,7 @@ end)
 T.Case("MarkButtons.RemarkText: clicks Clear all first, then the pack; dropped counted without the click", function()
     local steps = { Step(SKULL, "Ogre"), Step(CROSS, "Gnoll") }
     local text, kept, dropped = MB.RemarkText(steps, WORDS, nil, "MFDClear")
-    T.Eq(text, "/click MFDClear\n/targetexact Ogre\n/tm ~8\n/targetexact Gnoll\n/tm ~7\n/targetlasttarget", "the macro")
+    T.Eq(text, "/click MFDClear\n/cleartarget\n/targetexact Ogre\n/tm ~8\n/cleartarget\n/targetexact Gnoll\n/tm ~7\n/targetlasttarget", "the macro")
     T.Eq(#kept, 2, "both kept")
     T.Eq(#dropped, 0, "none dropped")
     T.Eq((MB.RemarkText({}, WORDS)), "/click MFDClear", "an empty plan is the click alone")
@@ -130,7 +130,7 @@ T.Case("MarkButtons.Plan: blind from the rules, Skull to the first kill rule; of
     local moon
     for _, step in ipairs(plan.steps) do if step.name == "Scarlet Adept" then moon = step.icon end end
     T.Eq(moon, MOON, "the sheep rule gets Moon with a mage present")
-    T.True(plan.pack:find("/targetexact Scarlet Sorcerer\n/tm ~8", 1, true) == 1, "the pack text starts with Skull")
+    T.True(plan.pack:find("/cleartarget\n/targetexact Scarlet Sorcerer\n/tm ~8", 1, true) == 1, "the pack text starts with Skull")
     T.Eq(plan.cleartarget, "/tm 0", "clear target")
     T.True(plan.remark:find("^/click MFDClear") ~= nil, "re-mark clicks Clear all")
     T.Eq(plan.fingerprint, MarkPlan.Fingerprint(plan.steps), "the fingerprint is of what the button holds")
@@ -140,6 +140,83 @@ T.Case("MarkButtons.Plan: blind from the rules, Skull to the first kill rule; of
     T.Eq(off.remark, "", "and Re-mark")
     T.Eq(#off.steps, 0, "no steps")
     T.Eq(#MB.Plan({ rules = {}, words = WORDS }).steps, 0, "no rules, no steps")
+end)
+
+T.Case("MarkButtons.Plan: a fifth kill gets a spare icon, before and after the icons are read back", function()
+    local rules = Set({ { "A" }, { "B" }, { "C" }, { "D" }, { "E" } })
+    local input = { rules = rules, plan = Util.DeepCopy(ns.Schema.DEFAULT_PLAN), words = WORDS,
+        members = { { name = "Ann", class = "MAGE", online = true } } }
+    local first = MB.Plan(input)
+    T.Eq(#first.steps, 5, "all five kills are marked")
+    T.Eq(first.steps[5].name .. " " .. first.steps[5].icon, "E " .. MOON, "the fifth is lent Moon")
+    input.held = {}
+    for _, step in ipairs(first.steps) do input.held[step.key] = step.icon end
+    local again = MB.Plan(input)
+    T.Eq(again.fingerprint, first.fingerprint, "reading the icons back does not change the plan")
+    T.Eq(again.steps[5].borrowed, true, "nor call the loan a sheep")
+end)
+
+-- What the client does with a press, from Blizzard's SlashCommands.lua: /targetexact leaves
+-- the target alone when nothing has that name, and an icon set here is not read back until
+-- the server answers, so ~ sees every unit as it was before the press.
+local function Press(text, target, up)
+    local marks = {}
+    for line in text:gmatch("[^\n]+") do
+        local name, icon = line:match("^/targetexact (.+)$"), line:match("^/tm ~(%d)$")
+        if line == "/cleartarget" then target = nil end
+        if name and up[name] then target = name end
+        if icon and target then marks[target] = tonumber(icon) end
+    end
+    return marks
+end
+
+T.Case("MarkButtons.Plan: a press with no mob of the plan up marks nobody, least of all your target", function()
+    local names = { "Fire Totem", "Water Totem", "Crushing Waters", "Wind Totem", "Earth Totem" }
+    local list = {}
+    for i, name in ipairs(names) do list[i] = { name } end
+    local pack = MB.Plan({ rules = Set(list), plan = Util.DeepCopy(ns.Schema.DEFAULT_PLAN), words = WORDS }).pack
+    T.Eq(next(Press(pack, "A Healed Player", {})), nil, "nothing up: no mark at all")
+    local marks = Press(pack, "A Healed Player", { ["Water Totem"] = true, ["Wind Totem"] = true })
+    T.Eq(marks["A Healed Player"], nil, "two up: the healed player is still left alone")
+    T.Eq(marks["Water Totem"], CROSS, "Water keeps its own icon, not a later one")
+    T.Eq(marks["Wind Totem"], CIRCLE, "and Wind")
+end)
+
+T.Case("MarkButtons.Plan: a loan is cut before a sheep somebody can hold", function()
+    local rules = Set({ { "Blackhand Warlock", "SHEEP" }, { "Blackhand Summoner", "SHEEP" },
+        { "Blackhand Elite" }, { "Blackhand Veteran" }, { "Blackhand Assassin" }, { "Blackhand Iron Guard" },
+        { "Blackhand Fifth" } })
+    local input = { rules = rules, plan = Util.DeepCopy(ns.Schema.DEFAULT_PLAN), words = WORDS, limit = 1023,
+        members = { { name = "Ann", class = "MAGE", online = true }, { name = "Bea", class = "MAGE", online = true } } }
+    local steps = MB.Plan(input).steps
+    T.Eq(#steps, 7, "all seven with room for them")
+    T.Eq(steps[5].intent .. steps[6].intent, "SHEEPSHEEP", "both sheep come before the loan")
+    T.Eq(steps[7].name, "Blackhand Fifth", "the loan is last, so it is cut first")
+end)
+
+T.Case("MarkButtons.Marks: the icon each rule gets, and why one gets none", function()
+    local rules = Set({ { "A" }, { "B" }, { "Sheepless", "SHEEP" }, { "Critter", "IGNORE" } })
+    local idOnly = assert(Rules.New({ npcID = 1234, intent = "KILL", rank = 900 }))
+    rules[Rules.Key(idOnly)] = idOnly
+    local seats = Util.DeepCopy(ns.Schema.DEFAULT_PLAN)
+    local marks = MB.Marks(MB.Plan({ rules = rules, plan = seats, words = WORDS }), rules)
+    T.Eq(marks["n:A"].icon, SKULL, "the first kill")
+    T.Eq(marks["n:B"].icon, CROSS, "the second")
+    T.True(marks["n:Sheepless"].why:find("nobody", 1, true) ~= nil, "no mage: says so")
+    T.Eq(marks["n:Critter"], nil, "never mark is not a problem to report")
+    T.True(marks[Rules.Key(idOnly)].why:find("name", 1, true) ~= nil, "an npc id alone cannot be targeted")
+
+    local many = {}
+    for i = 1, 9 do many[i] = { "M" .. i } end   -- a longer press than the client is known to take
+    rules = Set(many)
+    marks = MB.Marks(MB.Plan({ rules = rules, plan = seats, words = WORDS, limit = 1023 }), rules)
+    T.True(marks["n:M8"].icon ~= nil, "eight icons, eight mobs")
+    T.True(marks["n:M9"].why:find("icon", 1, true) ~= nil, "the ninth: no icon left")
+
+    for i = 1, 6 do many[i] = { "A Rather Long Name For Mob " .. i } end
+    rules = Set({ many[1], many[2], many[3], many[4], many[5], many[6] })
+    marks = MB.Marks(MB.Plan({ rules = rules, plan = seats, words = WORDS }), rules)
+    T.True(marks["n:A Rather Long Name For Mob 6"].why:find("press", 1, true) ~= nil, "too long for one press")
 end)
 
 T.Case("MarkButtons.Plan: a rule with only an npc id is nameless, not in the macro", function()

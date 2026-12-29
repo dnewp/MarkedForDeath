@@ -27,13 +27,15 @@ local Model = ns.RaidCheckModel
 
 -- Cell statuses. One colour each on every surface: ok green, missing red, unknown grey,
 -- old amber, none dim (nothing expected: nobody can cast it, or it is never required),
--- eating amber (sitting down to eat, no food buff yet: neither has it nor missing).
+-- eating amber (sitting down to eat, or drinking what may be a buff tea, with no food buff
+-- yet: neither has it nor missing).
 Model.OK, Model.MISSING, Model.UNKNOWN, Model.OLD, Model.NONE = "ok", "missing", "unknown", "old", "none"
 Model.EATING = "eating"
 
 Model.CALLOUT_MAX_LINES = 4      -- lines per callout
 Model.CALLOUT_LINE_BYTES = 200   -- bytes per line, under the 255 chat cap
 Model.DEFAULT_MIN_DURABILITY = 50  -- percent
+Model.DRINK_WINDOW = 12          -- seconds: a buff tea gives Well Fed at 10, plus slack for lag
 
 local function Count(t)
     local n = 0
@@ -76,6 +78,15 @@ local function AddUnlisted(state, name)
     if type(name) == "string" and name ~= "" then state.unlisted[name] = true end
 end
 
+-- Drinking. `drinkLeft` is how long the drink may still turn out to be a buff tea: zero or
+-- less is water, nil (no times from the client) is not known.
+local function AddDrinking(state, aura)
+    if state.drinking then return end
+    state.drinking = true
+    state.icons.drinking = IconOf(aura, aura.name or "Drink")
+    if type(aura.elapsed) == "number" then state.drinkLeft = Model.DRINK_WINDOW - aura.elapsed end
+end
+
 -- An aura whose id no table lists: the name and icon rules in data.FALLBACK. Only ever
 -- adds what the member holds; never takes anything away.
 local function Fallback(state, aura, data)
@@ -88,6 +99,8 @@ local function Fallback(state, aura, data)
     elseif (data.EATING_ICON and aura.icon == data.EATING_ICON) or (name and (data.EATING_NAMES or {})[name]) then
         if not state.eating then state.icons.eating = IconOf(aura, name or "Eating") end
         state.eating = true
+    elseif name and (data.DRINKING_NAMES or {})[name] then
+        AddDrinking(state, aura)
     elseif name and fb.flaskPrefix and name:sub(1, #fb.flaskPrefix) == fb.flaskPrefix then
         if not state.flask then state.icons.flask = IconOf(aura, name) end
         state.flask = state.flask or name
@@ -102,7 +115,8 @@ local function Fallback(state, aura, data)
 end
 
 --[[
-`auras` is what the client gave for one member, a list of { id, name, icon }, with
+`auras` is what the client gave for one member, a list of { id, name, icon, elapsed }
+(elapsed: seconds since it went on, or nil), with
 `secret = true` on an entry whose id could not be read. nil means nothing could be read
 at all (offline, out of sight, combat). `lookup` is Auras.Index's id table; `data` the
 Auras tables (for the fallbacks).
@@ -114,9 +128,10 @@ Returns the state:
     flask       its name, or nil      elixirs   { { name, slot } }
     food        its name, or nil      unlisted  { [name] = true }, matched by name only
     eating      true while sitting down to eat (Auras.EATING), else nil
+    drinking    true while drinking (Auras.DRINKING), else nil; drinkLeft: see AddDrinking
     icons       the icon of the aura that answered each part, { icon, name } (IconOf):
                 icons.buffs[key], icons.blessings[key], icons.flask, icons.food,
-                icons.eating; an
+                icons.eating, icons.drinking; an
                 elixir carries its own `icon`. Absent where the client gave no icon.
 ]]
 function Model.Classify(auras, lookup, data)
@@ -162,11 +177,41 @@ function Model.Classify(auras, lookup, data)
             elseif e.what == "eating" then
                 if not state.eating then state.icons.eating = IconOf(aura, aura.name or "Eating") end
                 state.eating = true
+            elseif e.what == "drinking" then
+                AddDrinking(state, aura)
             end
         end
     end
     state.partial = state.secret > 0
     return state
+end
+
+-- Drinking what may still be a buff tea, with nothing better known about their food.
+local function MayBeTea(state)
+    return state.drinking and not state.food and not state.eating
+        and (state.drinkLeft == nil or state.drinkLeft > 0)
+end
+
+-- How many of these rows are eating, or drinking what may be a buff tea.
+function Model.EatingCount(rows)
+    local n = 0
+    for _, row in ipairs(rows or {}) do
+        for _, cell in pairs(row.cells or {}) do
+            if cell.status == Model.EATING then n = n + 1 break end
+        end
+    end
+    return n
+end
+
+-- Seconds until the first of these drinkers turns out to be on water, or nil. No buff
+-- changes at that moment, so the read has to be asked for.
+function Model.DrinkRecheck(states)
+    local soonest
+    for _, state in pairs(states or {}) do
+        local left = MayBeTea(state) and state.drinkLeft
+        if left and (not soonest or left < soonest) then soonest = left end
+    end
+    return soonest
 end
 
 --------------------------------------------------------------------------------
@@ -288,7 +333,8 @@ and the row's `extra` = { durability, broken, version } (any may be nil).
 Returns status, text, label, icons: `label` is what a missing cell is called in chat
 ("Int", "Flask or elixirs"), nil unless the status is missing. A food cell of someone
 eating with no food buff yet is EATING, text "eating", its icon the eating aura's (or
-nil): not missing, so never called out. `icons` only on a met
+nil): not missing, so never called out. A drinker is the same with text "drink" (it fits the column) until
+DRINK_WINDOW has passed, then missing. `icons` only on a met
 (ok) buff, blessing, flask or food cell: the { icon, name } of each aura that met it, in
 order, or nil when the client gave no icon for one of them; the text stays as it was, for
 chat and for a grid that cannot draw icons.
@@ -355,6 +401,10 @@ function Model.Status(state, column, ctx, extra)
         if state.eating then
             local icon = (state.icons or {}).eating
             return Model.EATING, "eating", nil, icon and { icon } or nil
+        end
+        if MayBeTea(state) then
+            local icon = (state.icons or {}).drinking
+            return Model.EATING, "drink", nil, icon and { icon } or nil
         end
         if state.partial then return Model.UNKNOWN, "?" end
         return Model.MISSING, "-", "Food"

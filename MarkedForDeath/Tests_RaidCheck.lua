@@ -44,7 +44,7 @@ local ALL = { INT = true, MARK = true, FORT = true, SPIRIT = true, SHADOW = true
 T.Case("Data_Auras: no id is claimed twice, and every entry names its source", function()
     local _, problems = Auras.Index()
     T.Eq(#problems, 0, "duplicates: " .. table.concat(problems, "; "))
-    local SOURCES = { eui = true, vuhdo = true, dbcache = true, probe = true, classic = true }
+    local SOURCES = { eui = true, vuhdo = true, dbcache = true, probe = true, classic = true, client = true }
     for _, b in ipairs(Auras.BUFFS) do T.True(SOURCES[b.src], "buff " .. b.key .. " source") end
     for _, b in ipairs(Auras.BLESSINGS) do T.True(SOURCES[b.src], "blessing " .. b.key .. " source") end
     for id, c in pairs(Auras.CONSUMABLES) do
@@ -526,19 +526,63 @@ T.Case("Eating: the eating aura is eating, not food and not missing", function()
     T.Eq(#Model.Callout(rows), 0, "so no callout")
 end)
 
-T.Case("Eating: Well Fed wins, a partial read still says eating, drinking is not eating", function()
+T.Case("Eating: Well Fed wins, a partial read still says eating", function()
     local fed = Model.Classify(Ids(EAT_TALBUK, WELL_FED))
     T.Eq((Cell(fed, "FOOD", ALL)), Model.OK, "eating with Well Fed already: has food")
     local partial = Model.Classify({ { secret = true }, { id = EAT_TALBUK } })
     T.Eq((Cell(partial, "FOOD", ALL)), Model.EATING, "eating is seen, so it is not unknown")
-    local drink = Model.Classify(WithIcons({ FORT, 135987, "Power Word: Fortitude" }, { 430, 132794, "Drink" }))
-    T.Eq((Cell(drink, "FOOD", ALL)), Model.MISSING, "drinking alone is still missing food")
     local unlisted = Model.Classify(WithIcons({ 999101, 134062, "Essen" }, { 999102, 1, "Food" }))
     T.True(unlisted.eating, "an unlisted id is eating by the fork and knife icon or the name")
     local noIcon = Model.Classify(Ids(FORT, EAT_TALBUK))
     local status, _, _, icons = Cell(noIcon, "FOOD", ALL)
     T.Eq(status, Model.EATING, "eating with no icon from the client")
     T.Eq(icons, nil, "nothing to draw")
+end)
+
+-- A buff tea or smoothie shows only "Drink", the aura water shows, until Well Fed lands at
+-- ten seconds.
+local DRINK = 1137
+local function Drinker(elapsed, ...)
+    local list = Ids(FORT, ...)
+    list[#list + 1] = { id = DRINK, icon = 132794, name = "Drink", elapsed = elapsed }
+    return Model.Classify(list)
+end
+
+T.Case("Drinking: may be a buff tea until Well Fed is due, then it was water", function()
+    local s = Drinker(9)
+    local status, text, label, icons = Cell(s, "FOOD", ALL)
+    T.Eq(status, Model.EATING, "nine seconds in: not missing yet")
+    T.Eq(text, "drink", "and it says so")
+    local rows = Model.Rows({ { guid = "g", name = "Ann" }, { guid = "h", name = "Bo" } },
+        { g = s, h = Drinker(9, WELL_FED) }, nil, { columns = { ColumnByKey("FOOD") }, providers = ALL })
+    T.Eq(Model.EatingCount(rows), 1, "one of the two is still waiting for Well Fed")
+    T.Eq(label, nil, "never called out")
+    T.Eq(icons[1].icon, 132794, "the drink's icon")
+    T.Eq((Cell(Drinker(Model.DRINK_WINDOW), "FOOD", ALL)), Model.MISSING, "past the window with no Well Fed: water")
+    T.Eq((Cell(Drinker(nil), "FOOD", ALL)), Model.EATING, "no times from the client: the benefit of the doubt")
+    T.Eq((Cell(Drinker(9, WELL_FED), "FOOD", ALL)), Model.OK, "Well Fed wins")
+    T.Eq(select(2, Cell(Drinker(20, EAT_TALBUK), "FOOD", ALL)), "eating", "eating as well: eating")
+    local named = Model.Classify({ { id = 999103, name = "Drink", elapsed = 2 } })
+    T.Eq((Cell(named, "FOOD", ALL)), Model.EATING, "an unlisted Drink counts by name")
+    local wrapper = Model.Classify({ { id = 1249925, elapsed = 2 } })
+    T.Eq(select(2, Cell(wrapper, "FOOD", ALL)), "eating", "a buff tea's own aura is certain, if the client shows it")
+end)
+
+T.Case("Drinking: DrinkRecheck is when the first drinker's window ends", function()
+    T.Eq(Model.DrinkRecheck({ a = Drinker(2), b = Drinker(9) }), Model.DRINK_WINDOW - 9, "the soonest")
+    T.Eq(Model.DrinkRecheck({ a = Drinker(20), b = Drinker(3, WELL_FED), c = Drinker(nil) }), nil, "nobody to wait for")
+end)
+
+T.Case("Data_Auras: the Well Fed of tea and smoothies is listed, whatever the client's language", function()
+    for _, id in ipairs({ 1249907, 1249926, 1249927, 1248406 }) do
+        T.Eq((Auras.Lookup()[id] or {}).what, "food", "Well Fed " .. id)
+    end
+end)
+
+T.Case("RaidCheck.Elapsed: from an aura's duration and end, nil when it cannot be known", function()
+    T.Eq(ns.RaidCheck.Elapsed(30, 121, 100), 9, "30 s long, 21 s left")
+    T.Eq(ns.RaidCheck.Elapsed(0, 0, 100), nil, "no duration")
+    T.Eq(ns.RaidCheck.Elapsed(nil, nil, 100), nil, "hidden")
 end)
 
 T.Case("RaidCheckUI.GridCell: eating draws the dimmed icon, or amber words", function()

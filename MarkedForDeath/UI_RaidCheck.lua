@@ -139,7 +139,7 @@ local function RowTooltip(tip, row, columns)
             elseif cell.status == Model.EATING then
                 local one = cell.icons and cell.icons[1]
                 text = (one and (UI.IconEscape(one.icon, TIP_ICON_SIZE, EATING_TINT) .. " ") or "")
-                    .. "Eating, no Well Fed yet"
+                    .. (cell.text == "drink" and "Drinking, no Well Fed yet" or "Eating, no Well Fed yet")
             end
             tip:AddDoubleLine(column.label, Paint(cell.status, text))
         end

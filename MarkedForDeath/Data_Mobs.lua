@@ -841,6 +841,7 @@ Mobs.byInstance = {
         [267488] = { name = "Water Totem" },
         [267489] = { name = "Wind Totem" },
         [268428] = { name = "Crushing Waters" },
+        [271308] = { name = "Broodweaver Arrax" }, -- fights beside Khalith, one encounter
     },
     [3065] = { -- Hall of Thanes
         [261306] = { name = "Faldrim Anvilmar", boss = true },
