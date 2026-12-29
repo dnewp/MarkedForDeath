@@ -45,6 +45,8 @@ Where the entries come from (ids and names as facts; no code or table layout cop
     several npcs (Ravus and Darlissa, Council of Thorns) is the fight's name, not one
     npc's; a capture replaces it with the npc's own name. Time-Lost Battalion has no npc id
     there, and the other members of the multi-npc fights wait for a capture.
+  - Elder Tangleclaw's four totems and Crushing Waters (the water bubble put on a player):
+    ids and names from a combat log of the fight, 2026-12-21.
 ]]
 
 ns.Mobs = ns.Mobs or {}
@@ -834,6 +836,11 @@ Mobs.byInstance = {
         [259907] = { name = "Amethrax", boss = true },
         [259911] = { name = "Del'lynar Songwood", boss = true },
         [259912] = { name = "Sonya Darkhallow", boss = true },
+        [267484] = { name = "Earth Totem" },
+        [267487] = { name = "Fire Totem" },
+        [267488] = { name = "Water Totem" },
+        [267489] = { name = "Wind Totem" },
+        [268428] = { name = "Crushing Waters" },
     },
     [3065] = { -- Hall of Thanes
         [261306] = { name = "Faldrim Anvilmar", boss = true },

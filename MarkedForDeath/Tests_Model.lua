@@ -573,6 +573,23 @@ T.Case("MarkPlan.Steps: Skull first, then the kill seats, then crowd control", f
     T.Eq(steps[3].owner, "Ice", "and its owner")
 end)
 
+T.Case("Elder Tangleclaw's kill order: a pasted list marks all five in one press", function()
+    local rules = Rules.ParseBulk("Fire Totem\nWater Totem\nCrushing Waters\nWind Totem\nEarth Totem")
+    local set = {}
+    for _, rule in ipairs(rules) do
+        set[Rules.Key(rule)] = rule
+        T.Eq(#ns.Mobs.Find(rule.name), 1, rule.name .. " is in the mob data once")
+        T.Eq(ns.Mobs.Find(rule.name)[1].instance, 3052, rule.name .. " is in Barrow Deeps")
+    end
+    local steps = MarkPlan.Steps(Allocator.Blind(set, Seats.Resolve(Plan(), {}), { lend = true }))
+    local got = {}
+    for i, step in ipairs(steps) do got[i] = step.name .. " " .. step.iconName end
+    T.Eq(table.concat(got, ", "),
+        "Fire Totem Skull, Water Totem Cross, Crushing Waters Square, Wind Totem Circle, Earth Totem Moon", "icons")
+    local _, dropped = MarkPlan.Build(steps, MarkPlan.LIMIT)
+    T.Eq(#dropped, 0, "all five fit one press")
+end)
+
 T.Case("MarkPlan.Build: exact text, cut on a whole pair, dropped listed", function()
     local steps = StepsFor({ "Scarlet Monk", "Scarlet Sorcerer" })
     local text, dropped = MarkPlan.Build(steps)
