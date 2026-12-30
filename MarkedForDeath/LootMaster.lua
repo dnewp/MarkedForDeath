@@ -1170,12 +1170,52 @@ local function WinnerWhy(itemId, winner, detail)
     return why
 end
 
-local function Record(it, winner, how, detail, why)
+local function HistoryChanged()
+    if ns.UI and ns.UI.Changed then pcall(ns.UI.Changed, "loot") end
+end
+
+-- An item's quality: the bundled data's, else its link's colour, else the client's (the third
+-- return is the Classic order, as ItemLevel's fourth is). Nil when none of them says.
+local function QualityOf(itemId, link)
+    local data = ns.LootData and ns.LootData.items and ns.LootData.items[itemId]
+    if data and data.q then return data.q end
+    local q = LootHistory.LinkQuality(link)
+    if q then return q end
+    local _, _, quality = Call(C_Item and C_Item.GetItemInfo, itemId)
+    quality = R(quality)
+    return type(quality) == "number" and quality or nil
+end
+
+local function KeepsQuality(quality)
+    return LootHistory.Keeps(Settings().historyQuality, quality)
+end
+
+--[[
+The history and the place a new entry goes in, or nil when it is not kept: raids only, and
+only at or over the "Keep history for" level. An item the history already has the looter
+holding is raid loot whatever the level says now and wherever it is handed out (often in a
+city after the raid), so its award goes in that night; otherwise the looter would stay on
+show as its owner. own: this client's own award, a press by the player, which an instance
+that cannot be read does not lose. Anything only seen needs a readable raid.
+]]
+local function HistoryPlace(itemId, link, looter, at, own)
     local history = ns.db and ns.db.lootHistory
     if type(history) ~= "table" then return nil end
     local where = Where()
+    local raid = where.kind == "raid" and (own or type(where.instanceId) == "number")
+    if (raid or (own and where.kind == nil)) and KeepsQuality(QualityOf(itemId, link)) then return history, where end
+    local night = looter and LootHistory.HeldNight(history, itemId, looter, at)
+    if night then return history, night end
+    return nil
+end
+
+-- Nil when the award is not kept (HistoryPlace); the hand-out goes on without a history row.
+local function Record(it, winner, how, detail, why)
+    local at = ServerNow()
+    local history, where = HistoryPlace(it.itemId, it.link, me.name, at, true)
+    if not history then return nil end
     local award = {
-        at = ServerNow(), itemId = it.itemId, instanceId = where.instanceId or 0,
+        at = at, itemId = it.itemId, instanceId = where.instanceId or 0,
         instanceName = where.instanceName, difficulty = where.difficulty or 0, boss = it.boss,
         winner = { name = winner.name, guid = winner.guid, class = winner.class }, how = how,
         lootMaster = { name = me.name, guid = me.guid },
@@ -1189,7 +1229,8 @@ local function Record(it, winner, how, detail, why)
     end
     if how == "lockbox" and detail then award.lockbox = { roll = detail.roll, of = detail.of } end
     local stored = LootHistory.Award(history, award)
-    if ns.UI and ns.UI.Changed then pcall(ns.UI.Changed, "loot") end
+    LootHistory.Settle(history, stored, it.itemId, me.name)
+    HistoryChanged()
     return stored
 end
 
@@ -1314,9 +1355,50 @@ local function GiveFromWindow(it, winner, how, plan, slot, entry)
     end)
 end
 
+local linePatterns
+
+-- Built once, on the first line: the client's own words for a loot line.
+local function LinePatterns()
+    if linePatterns then return linePatterns end
+    local strings = {}
+    for _, list in ipairs({ LootHistory.SELF_STRINGS, LootHistory.OTHER_STRINGS }) do
+        for _, key in ipairs(list) do strings[key] = R(_G[key]) end
+    end
+    local built = LootHistory.LinePatterns(strings)
+    if #built > 0 then linePatterns = built end
+    return built
+end
+
+-- What the history keeps of an item the bundled data has no name for, so the row can still be
+-- read when the client has forgotten the item.
+local function NameToKeep(itemId, link)
+    local data = ns.LootData and ns.LootData.items and ns.LootData.items[itemId]
+    if data and data.n then return nil end
+    return LootMaster.LinkName(link), QualityOf(itemId, link)
+end
+
+-- Saves who received what in a raid, on every client. A line the client hides (a secret, in an
+-- encounter) is skipped: nothing in it can be known.
+local function KeepLootLine(text)
+    if type(text) ~= "string" then return end
+    local line = LootHistory.ParseLine(text, LinePatterns())
+    if not line then return end
+    local at = ServerNow()
+    local history, where = HistoryPlace(line.itemId, line.link, nil, at, false)
+    if not history then return end
+    local who = line.self and me or LootMaster.FindMember(members, line.name)
+    local name = who and who.name or Name.Whole(line.name)
+    if not name then return end
+    local n, q = NameToKeep(line.itemId, line.link)
+    LootHistory.Received(history, { at = at, itemId = line.itemId, instanceId = where.instanceId,
+        instanceName = where.instanceName, difficulty = where.difficulty or 0, name = name,
+        guid = who and who.guid, n = n, q = q, me = me.name })
+    HistoryChanged()
+end
+
 -- "Ana Lima receives loot: [Item]": settles a hand-out whose cleared slot was never seen
 -- (the window closed first), also just after it was put in the queue.
-local function OnLootLine(_, text, who)
+local function SettleGive(text, who)
     local itemId, name = LootMaster.ItemId(R(text)), R(who)
     if not itemId or type(name) ~= "string" then return end
     local key, now = LootMaster.NameKey(name), Now()
@@ -1337,6 +1419,11 @@ local function OnLootLine(_, text, who)
             end
         end
     end
+end
+
+local function OnLootLine(_, text, who)
+    SettleGive(text, who)
+    KeepLootLine(R(text))
 end
 
 local function Deliver(it, winner, how, plan, slot)
@@ -1417,7 +1504,8 @@ function LootMaster.Undo(key)
     local blocked = LootMaster.UndoBlock(it, queue, guid, name)
     if blocked then return false, blocked end
     local history = ns.db and ns.db.lootHistory
-    LootHistory.MarkUndone(LootHistory.Find(history, it.awardId), ServerNow())
+    local award = LootHistory.Find(history, it.awardId)     -- nil when the award was not kept
+    if LootHistory.MarkUndone(award, ServerNow()) then LootHistory.Release(history, award, it.itemId) end
     UncrossWinner(it.itemId, { name = name, guid = guid })
     for _, id in ipairs(LootMaster.QueueDropFor(queue, it.itemId, guid, name, it.key)) do
         if trading and trading.id == id then trading = nil end
@@ -1428,7 +1516,7 @@ function LootMaster.Undo(key)
     LootMaster.Reopen(it, council and council.s or false)
     if council and council.s == it.s and council.awarded then council.awarded[it.itemId] = nil end
     it.awardId, it.awardGuid = nil, nil
-    if ns.UI and ns.UI.Changed then pcall(ns.UI.Changed, "loot") end
+    HistoryChanged()
     Notify("items")
     return true
 end
@@ -1617,10 +1705,28 @@ local function OnRollEnd(msg, from, channel)
     end
 end
 
-local function OnAward(msg, from, channel, again)
+-- An award the group's looter made, for this client's history. A looter that cannot be told
+-- for certain ("unknown") is not taken at their word here. at: when the message came.
+local function KeepTold(m, from, at)
+    if AdmitNow(from) ~= "ok" then return end
+    local by = LootMaster.FindMember(members, from)
+    by = by and by.name or Name.Whole(from)
+    local history, where = HistoryPlace(m.i, nil, by, at, false)
+    if not (history and by) then return end
+    local winner = LootMaster.FindMember(members, m.w)
+    LootHistory.Told(history, { at = at, itemId = m.i, instanceId = where.instanceId,
+        instanceName = where.instanceName, difficulty = where.difficulty or 0,
+        name = winner and winner.name or m.w, guid = winner and winner.guid, how = m.how, by = by })
+    HistoryChanged()
+end
+
+-- at: when the message first came, for one held through combat.
+local function OnAward(msg, from, channel, again, at)
     local m = LootMaster.CheckAward(msg)
     if not (m and LootMaster.Accept("lw", channel)) then return end
-    if not FromGroupLooter("lw", from, function() OnAward(msg, from, channel, true) end, again) then return end
+    at = at or ServerNow()
+    if not FromGroupLooter("lw", from, function() OnAward(msg, from, channel, true, at) end, again) then return end
+    KeepTold(m, from, at)
     if incoming and incoming.s == m.s then incoming = nil; Notify("incoming") end
     if council and council.s == m.s then
         council.awarded[m.i] = m.w
@@ -1639,6 +1745,13 @@ local function OnUndo(msg, from, channel, again)
     local m = LootMaster.CheckUndo(msg)
     if not (m and LootMaster.Accept("lu", channel)) then return end
     if not FromGroupLooter("lu", from, function() OnUndo(msg, from, channel, true) end, again) then return end
+    local history = ns.db and ns.db.lootHistory
+    if type(history) == "table" and AdmitNow(from) == "ok" then
+        local by, winner = LootMaster.FindMember(members, from), LootMaster.FindMember(members, m.w)
+        if LootHistory.UndoTold(history, m.i, winner and winner.name or m.w, by and by.name or from, ServerNow()) then
+            HistoryChanged()
+        end
+    end
     if not council then return end
     local name = m.w
     if council.s == m.s and council.awarded[m.i] then
@@ -2257,7 +2370,9 @@ local function OnLootOpened()
                 source = type(source) == "string" and source or nil }
         end
     end
-    -- Drops after a kill, in any loot mode: the loot table's in-game capture.
+    -- Drops after a kill, in any loot mode: the loot table's in-game capture. They feed the
+    -- site's loot tables and are not shown in the history, so its raid-only rule and "Keep
+    -- history for" level do not apply.
     local boss = BossNow()
     local where = Where()
     local history = ns.db and ns.db.lootHistory
@@ -2336,10 +2451,13 @@ end
 
 -- The client's events by name, for the cases that drive a whole hand-out headless.
 LootMaster.Handlers = {
+    ENCOUNTER_END = OnEncounterEnd,
     LOOT_OPENED = OnLootOpened, LOOT_SLOT_CLEARED = OnLootSlotCleared, LOOT_CLOSED = OnLootClosed,
     TRADE_SHOW = OnTradeShow, TRADE_CLOSED = OnTradeClosed, UI_ERROR_MESSAGE = OnUIError,
     UI_INFO_MESSAGE = OnUIInfo, CHAT_MSG_LOOT = OnLootLine, GROUP_ROSTER_UPDATE = OnRoster,
 }
+-- And the messages the history learns from: fn(msg, from, channel).
+LootMaster.Messages = { lw = OnAward, lu = OnUndo }
 
 function LootMaster.Listen(key, fn) listeners[key] = fn end
 function LootMaster.Unlisten(key) listeners[key] = nil end

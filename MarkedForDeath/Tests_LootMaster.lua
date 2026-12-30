@@ -830,3 +830,190 @@ T.Case("LootMaster corpse: an owed item is found again after a reload or once ta
         T.Eq(items[1].state, "waiting", "both debts are in the bags: this one is new")
     end)
 end)
+
+--------------------------------------------------------------------------------
+-- The loot history on the looter's client and on a raider's
+--------------------------------------------------------------------------------
+
+-- A Raid with an empty history, inside a raid instance, and the client's loot strings. o.raider:
+-- this client is Bo Raider and Lee Looter is the master looter. o.level: "Keep history for".
+local function History(o, run)
+    Raid(function(c, items, queue)
+        local fake = {
+            GetInstanceInfo = function() return "Hyjal Summit", c.kind, 9, "", 40, 0, false, 2981 end,
+            LOOT_ITEM = "%s receives loot: %s.", LOOT_ITEM_MULTIPLE = "%s receives loot: %sx%d.",
+            LOOT_ITEM_SELF = "You receive loot: %s", LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d",
+        }
+        if o.raider then
+            fake.UnitGUID = function(u) return ({ player = "G2", raid1 = "G1", raid2 = "G2", raid3 = "G3" })[u] end
+            fake.UnitName = function() return "Bo", "Raider" end
+            fake.UnitIsGroupLeader = function() return false end
+            fake.C_PartyInfo = { GetLootMethod = function() return 2, nil, 1 end }
+        end
+        c.kind = "raid"
+        local real, db, loot = {}, ns.db.lootHistory, ns.db.settings.loot
+        for k in pairs(fake) do real[k] = _G[k] or false end
+        for k, v in pairs(fake) do _G[k] = v end
+        ns.db.lootHistory = { nights = {} }
+        ns.db.settings.loot = { historyQuality = o.level }
+        c.link = function(id, q)
+            return "|cnIQ" .. (q or 4) .. ":|Hitem:" .. id .. "::::::::60:::::::::|h[Item" .. id .. "]|h|r"
+        end
+        function c.loot(who, id, q)
+            if who == "You" then c.fire("CHAT_MSG_LOOT", "You receive loot: " .. c.link(id, q), "x")
+            else c.fire("CHAT_MSG_LOOT", who .. " receives loot: " .. c.link(id, q) .. ".", who) end
+        end
+        function c.told(kind, id, w, from)
+            LM.Messages[kind]({ s = "direct", i = id, w = w, how = "direct" }, from or "Lee-Looter", "RAID")
+        end
+        function c.shown()
+            local out, rows = {}, ns.UILoot.HistoryRows(ns.db.lootHistory, {}, "")
+            for i = #rows, 1, -1 do out[#out + 1] = rows[i].winner .. ": " .. rows[i].how end
+            return table.concat(out, ", ")
+        end
+        local ok, err = pcall(function() c.fire("GROUP_ROSTER_UPDATE"); run(c, items, queue) end)
+        ns.db.lootHistory, ns.db.settings.loot = db, loot
+        for k, v in pairs(real) do if v == false then _G[k] = nil else _G[k] = v end end
+        c.fire("GROUP_ROSTER_UPDATE")
+        if not ok then error(err, 0) end
+    end)
+end
+
+T.Case("LootMaster history: a raider's client keeps who got what", function()
+    if not IC_HEADLESS then return end
+    History({ raider = true }, function(c)
+        c.loot("Ana Lima", 990001)
+        c.loot("You", 990002)
+        T.Eq(c.shown(), "Ana Lima: looted, Bo Raider: looted", "another player's line and our own")
+        local r = ns.db.lootHistory.nights[1].received
+        T.Eq(r[1].guid .. "," .. r[2].guid, "G3,G2", "with who they are")
+        T.Eq(r[1].n .. "," .. r[1].q, "Item990001,4", "and the name of an item the addon has no data for")
+        c.told("lw", 990003, "Ana Lima")
+        c.wait(1)
+        c.loot("Ana Lima", 990003)
+        T.Eq(#ns.db.lootHistory.nights[1].received, 3, "the award and its loot line are one row")
+        c.told("lu", 990003, "Ana Lima")
+        T.Eq(c.shown(), "Ana Lima: looted, Bo Raider: looted, Ana Lima: undone (given)", "an undo is followed")
+        c.told("lw", 990004, "Ana Lima", "Ana Lima")
+        T.Eq(#ns.db.lootHistory.nights[1].received, 3, "an award from someone who is not the looter is not")
+    end)
+end)
+
+T.Case("LootMaster history: looted by the looter, traded to the winner, on both clients", function()
+    if not IC_HEADLESS then return end
+    History({ raider = true }, function(c)
+        c.loot("Lee Looter", 990001)
+        c.wait(1800)
+        c.told("lw", 990001, "Ana Lima")
+        T.Eq(c.shown(), "Ana Lima: given", "a raider sees the winner")
+    end)
+    History({}, function(c, items)
+        c.open(990001)
+        c.clear(1)
+        c.loot("You", 990001)
+        T.Eq(c.shown(), "Lee Looter: looted", "in the looter's bags")
+        c.fire("LOOT_CLOSED")
+        c.wait(3600)
+        c.kind = "none"
+        LM.Award(items[1].key, "Ana Lima", "direct")
+        T.Eq(c.shown(), "Ana Lima: given", "given out in the city: still that raid's loot")
+        T.Eq(#ns.db.lootHistory.nights, 1, "in that night")
+        T.Eq((LM.Undo(items[1].key)), true, "undone")
+        T.Eq(c.shown(), "Lee Looter: looted, Ana Lima: undone (given)", "the looter has it again")
+        LM.Award(items[1].key, "Bo Raider", "direct")
+        T.Eq(c.shown(), "Ana Lima: undone (given), Bo Raider: given", "and gives it to Bo")
+    end)
+end)
+
+T.Case("LootMaster history: given from the loot window, one row", function()
+    if not IC_HEADLESS then return end
+    History({}, function(c, items)
+        c.open(990001)
+        c.onGive = function(s) c.clear(s) end
+        LM.Award(items[1].key, "Ana Lima", "direct")
+        c.loot("Ana Lima", 990001)
+        T.Eq(c.shown(), "Ana Lima: given", "the award, not the line beside it")
+        T.Eq(#ns.LootHistory.ExportDoc(ns.db.lootHistory).nights[1].awards, 1, "exported once")
+    end)
+end)
+
+T.Case("LootMaster history: raids only, and what a dungeon award still does", function()
+    if not IC_HEADLESS then return end
+    for _, kind in ipairs({ "party", "none", "pvp" }) do
+        History({}, function(c, items, queue)
+            c.kind = kind
+            c.fire("ENCOUNTER_END", 1, "Some Boss", 9, 40, 1)
+            c.open(990001)
+            c.loot("Ana Lima", 990005)
+            T.Eq((LM.Award(items[1].key, "Ana Lima", "direct")), true, kind .. ": awarded")
+            local night = ns.db.lootHistory.nights[1]
+            T.Eq(night and #night.awards or 0, 0, "no award saved")
+            T.Eq(night and night.received, nil, "nor a loot line")
+            T.Eq(#ns.UILoot.HistoryRows(ns.db.lootHistory, {}), 0, "the history shows nothing")
+            T.Eq(night and #night.drops or 0, kind == "party" and 1 or 0, "a dungeon boss's drop still feeds the loot tables")
+            c.wait(10)
+            T.Eq(#queue, 1, "it is still handed over")
+            T.Eq((LM.Undo(items[1].key)), true, "it can be undone")
+            T.Eq(items[1].state, "waiting", "and is open again")
+            T.Eq((LM.Award(items[1].key, "Bo Raider", "direct")), true, "for someone else")
+        end)
+    end
+    History({ raider = true }, function(c)
+        c.kind = nil
+        c.loot("Ana Lima", 990001)
+        c.told("lw", 990001, "Ana Lima")
+        T.Eq(#ns.db.lootHistory.nights, 0, "an instance that cannot be read saves nothing seen")
+    end)
+end)
+
+T.Case("LootMaster history: the level filters what is new and deletes nothing", function()
+    if not IC_HEADLESS then return end
+    History({ level = 0 }, function(c, items, queue)
+        c.loot("Ana Lima", 990001, 0)
+        c.loot("Ana Lima", 990002, 2)
+        T.Eq(#ns.db.lootHistory.nights[1].received, 2, "everything")
+        ns.db.settings.loot.historyQuality = 4
+        c.loot("Ana Lima", 990003, 3)
+        c.loot("Ana Lima", 990004, 4)
+        T.Eq(#ns.db.lootHistory.nights[1].received, 3, "a rare is not added, an epic is, the grey stays")
+        c.fire("CHAT_MSG_LOOT", "Ana Lima receives loot: |Hitem:990005::|h[Odd Thing]|h.", "Ana Lima")
+        T.Eq(#ns.db.lootHistory.nights[1].received, 4, "a quality nobody knows is kept")
+        -- An item under the level that the looter gives out by hand.
+        local _, it = LM.AddLink(c.link(990006, 2))
+        T.Eq((LM.Award(it.key, "Ana Lima", "direct")), true, "awarded")
+        T.Eq(#ns.db.lootHistory.nights[1].awards, 0, "not saved")
+        T.Eq(#queue, 1, "still owed")
+        T.Eq((LM.Undo(it.key)), true, "undone")
+        T.Eq(#queue, 0, "and no longer owed")
+    end)
+end)
+
+T.Case("LootMaster history: boss drops ignore the level, never under uncommon", function()
+    if not IC_HEADLESS then return end
+    local function Drops(level, quality)
+        local n
+        History({ level = level }, function(c)
+            GetLootSlotInfo = function() return 1, "x", 1, nil, quality end     -- Raid puts it back
+            c.fire("ENCOUNTER_END", 3349, "The Wild King", 9, 40, 1)
+            c.open(990001)
+            n = ns.db.lootHistory.nights[1] and #ns.db.lootHistory.nights[1].drops or 0
+        end)
+        return n
+    end
+    T.Eq(Drops(3, 3), 1, "a rare at rare and better")
+    T.Eq(Drops(4, 2), 1, "an uncommon at epic and better")
+    T.Eq(Drops(0, 2), 1, "an uncommon with everything")
+    T.Eq(Drops(0, 1), 0, "a common never: the site's loot tables read these")
+end)
+
+T.Case("LootMaster history: a line the client hides is left alone", function()
+    if not IC_HEADLESS then return end
+    local Env = LibStub("LibICEnv-1.0")
+    History({ raider = true }, function(c)
+        Env.SetSecretCheck(function(v) return type(v) == "string" and v:find("receive", 1, true) ~= nil end)
+        local ok, err = pcall(function() c.loot("Ana Lima", 990001); c.loot("You", 990002) end)
+        Env.SetSecretCheck(nil)
+        T.True(ok, "no error: " .. tostring(err))
+        T.Eq(#ns.db.lootHistory.nights, 0, "and nothing guessed")
+    end)
+end)

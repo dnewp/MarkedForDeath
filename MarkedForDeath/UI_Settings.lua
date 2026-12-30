@@ -304,6 +304,21 @@ local function Build()
     controls.listed = Slots(1)
     controls.log = Slots(LOG_LINES)
 
+    -- Loot history
+    Heading("Loot history")
+    local keepLabel = W.Label(content, "Keep history for")
+    controls.keep = W.Choice(content, 160, 22, {
+        choices = ns.LootHistory.LEVELS, value = ns.LootHistory.DEFAULT_LEVEL,
+        onChange = function(level)
+            ns.UILoot.SetKeep(level)
+            UIS.Refresh()
+        end,
+    })
+    controls.keep:SetPoint("TOPLEFT", content, "TOPLEFT", 110, -y)
+    keepLabel:SetPoint("RIGHT", controls.keep, "LEFT", -8, 0)
+    W.Tooltip(controls.keep, ns.UILoot.KeepTip)
+    y = y + ROW + 4
+
     -- Logs Forever companion
     Heading("Logs Forever companion")
     controls.companion = Slots(1)
@@ -351,6 +366,8 @@ function UIS.Refresh()
         end
     end
     Fill(controls.companion, { { companionText, companionRole } })
+
+    controls.keep:SetValue(ns.LootHistory.Level(type(s.loot) == "table" and s.loot.historyQuality or nil))
 
     local logS = LogSettings()
     controls.logOn:SetChecked(logS.enabled == true)

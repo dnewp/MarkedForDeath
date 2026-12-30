@@ -12,6 +12,11 @@ Plain words for players: what they can do now and where, one line each.
 ns.WhatsNew = ns.WhatsNew or {}
 
 ns.WhatsNew.NOTES = {
+    { version = "0.8.1", lines = {
+        "Everyone now keeps raid loot history, not only the master looter: Loot tab, History.",
+        "Pick the lowest quality it saves with Keep, in that view or in Settings. It starts at rare.",
+        "The history is for raids: dungeon loot is left out.",
+    } },
     { version = "0.8.0", lines = {
         "A new look: every window now wears WoW Forever's own bronze and leather.",
         "A tutorial for raiders, raid leaders and whoever hands out loot. Press Tutorial at the top of the window, or type /mfd tutorial.",

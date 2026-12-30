@@ -11,8 +11,9 @@ UI_Loot: the Loot tab. Two views of the loot tables in Loot.lua:
              drops it once seen, and its crafted version
     Wishlist this character's ranked wanted items for the current phase: move, remove, mark
              offspec, add a note (Wishlist.lua keeps the list; /mfd wish adds an item)
-    History  who got what (LootHistory.lua), newest first, narrowed by a text filter that
-             matches the date, the raid, the item or the winner
+    History  who got what in raids (LootHistory.lua), newest first, narrowed by a text filter
+             that matches the date, the raid, the item or the winner; at the right, the lowest
+             item quality saved from now on ("Keep"), the Settings tab's own setting
 
     UILoot.Build(page)      builds the page into page, once
     UILoot.Refresh()        re-reads the data and redraws the lists
@@ -26,22 +27,25 @@ UI_Loot: the Loot tab. Two views of the loot tables in Loot.lua:
     UILoot.DetailLines(item)    -> the hover lines under the name: binding, stats
     UILoot.STATUS               status -> { label, colour role }
     UILoot.HowText(award)       -> "BIS 87", "lockbox 3 of 25", "council (BIS, 2 votes, prio 1)"...
+                                   "looted" for a loot line nobody awarded
     UILoot.WishRows(list, items, bossOf)
                                 -> { { rank, itemId, item, slot, boss, offspec, note } } in rank
                                    order; boss is "" when no boss is known
     UILoot.WishAdd(itemId)      -> ok, text: adds to this character's current-phase list
-    UILoot.HistoryRows(history, items, filter, dateText, ageText)
+    UILoot.HistoryRows(history, items, filter, dateText, ageText, infoOf)
                                 -> { { at, when, exact, raid, itemId, item, winner, how } } newest
                                    first, and how many the filter left out; `when` is the age
-                                   (ageText), `exact` the date (dateText), both searched
+                                   (ageText), `exact` the date (dateText), both searched.
+                                   infoOf(itemId) -> an item for one `items` has no name for
+    UILoot.KeepTip(tip)         the "Keep history for" tooltip, here and on the Settings tab
 
 Frames are made only inside Build, never at file scope, and the ready hook returns early
 on IC_HEADLESS. Nothing here asks the client for item data except the hover tooltip.
 
 Layout (y offsets from the page's top, in pixels):
     8    toolbar: view, then the raid and "Usable by me" and, at the right, "Wish"
-         (Tables), the slot (Tier), or Up, Down, Remove, Offspec, Note and the phase name at
-         the right (Wishlist)
+         (Tables), the slot (Tier), Up, Down, Remove, Offspec, Note and the phase name at
+         the right (Wishlist), or Find and, at the right, Keep (History)
     40   Tables: boss list (BOSS_W wide) and item list side by side; Tier, Wishlist and
          History: one list, each to the page's bottom
 ]]
@@ -51,6 +55,7 @@ local UILoot = ns.UILoot
 
 local W = LibStub("LibICWidgets-1.0")
 local Theme = LibStub("LibICTheme-1.0")
+local Restrict = LibStub("LibICRestrict-1.0")
 local Loot = ns.Loot
 
 local PAD = 0           -- px: the window already leaves a margin round every page
@@ -172,7 +177,7 @@ function UILoot.HowText(a)
         text = string.format("lockbox %d of %d", a.lockbox.roll or 0, a.lockbox.of or 0)
     elseif a.how == "enchanter" then text = "to the enchanter"
     elseif a.how == "direct" then text = "given"
-    else text = a.how or "?" end
+    else text = a.how or "looted" end
     return prio and (text .. " (" .. prio .. ")") or text
 end
 
@@ -188,29 +193,52 @@ function UILoot.WishRows(list, items, bossOf)
     return out
 end
 
-function UILoot.HistoryRows(history, items, filter, dateText, ageText)
+-- The item to draw a row with: the bundled one when it has a name, else the name and quality
+-- the row itself kept, else what infoOf finds.
+local function RowItem(items, entry, infoOf)
+    local item = (items or {})[entry.itemId]
+    if item and item.n then return item end
+    if entry.n then
+        return { n = entry.n, q = entry.q or (item and item.q), il = item and item.il, s = item and item.s,
+            t = item and item.t, stats = item and item.stats, bop = item and item.bop }
+    end
+    return infoOf and infoOf(entry.itemId) or item
+end
+
+function UILoot.HistoryRows(history, items, filter, dateText, ageText, infoOf)
     dateText = dateText or function(at) return tostring(at) end
     ageText = ageText or dateText
     local needle = type(filter) == "string" and filter:lower():match("^%s*(.-)%s*$") or ""
     local out, hidden = {}, 0
-    for _, n in ipairs((history or {}).nights or {}) do
-        for _, a in ipairs(n.awards or {}) do
-            local item = (items or {})[a.itemId]
-            local row = { at = a.at, when = ageText(a.at), exact = dateText(a.at),
-                raid = n.instanceName or tostring(n.instanceId), itemId = a.itemId, item = item,
-                winner = a.winner and a.winner.name or "?", how = UILoot.HowText(a), undone = a.undone ~= nil }
-            -- An undone award stays in the list (the audit trail), marked.
-            if row.undone then row.how = "undone (" .. row.how .. ")" end
-            local hay = table.concat({ row.when, row.exact, row.raid, (UILoot.ItemText(a.itemId, item)), row.winner },
-                " "):lower()
-            if needle == "" or hay:find(needle, 1, true) then
-                out[#out + 1] = row
-            else
+    local function Add(night, entry, winner)
+        local item = RowItem(items, entry, infoOf)
+        local row = { at = entry.at, when = ageText(entry.at), exact = dateText(entry.at),
+            raid = night.instanceName or tostring(night.instanceId), itemId = entry.itemId, item = item,
+            winner = winner or "?", how = UILoot.HowText(entry), undone = entry.undone ~= nil, order = #out }
+        -- An undone award stays in the list (the audit trail), marked.
+        if row.undone then row.how = "undone (" .. row.how .. ")" end
+        if needle ~= "" then
+            local hay = table.concat({ row.when, row.exact, row.raid, (UILoot.ItemText(entry.itemId, item)),
+                row.winner }, " "):lower()
+            if not hay:find(needle, 1, true) then
                 hidden = hidden + 1
+                return
             end
         end
+        out[#out + 1] = row
     end
-    table.sort(out, function(x, y) return x.at > y.at end)
+    for _, n in ipairs((history or {}).nights or {}) do
+        for _, a in ipairs(n.awards or {}) do Add(n, a, a.winner and a.winner.name) end
+        for _, r in ipairs(n.received or {}) do
+            -- A loot line an award covers is that award's row.
+            if not r.passed then Add(n, r, r.name) end
+        end
+    end
+    -- Two rows of the same second keep one order from redraw to redraw.
+    table.sort(out, function(x, y)
+        if x.at ~= y.at then return x.at > y.at end
+        return x.order > y.order
+    end)
     return out, hidden
 end
 
@@ -305,14 +333,37 @@ local function DateText(at)
     return ok and text or tostring(at)
 end
 
-local HISTORY_EMPTY = "No loot given out with Marked For Death yet."
+local HISTORY_EMPTY = "No raid loot saved yet. It fills in as your raid loots."
+
+local clientItems = {}      -- [itemId] = what the client said of an item the bundled data has no name for
+
+-- Nil until the client has the item cached; asked again on the next redraw.
+local function ClientItem(itemId)
+    if clientItems[itemId] then return clientItems[itemId] end
+    if not (C_Item and C_Item.GetItemInfo) then return nil end
+    local ok, name, _, quality = pcall(C_Item.GetItemInfo, itemId)
+    if not ok then return nil end
+    name, quality = Restrict.Readable(name), Restrict.Readable(quality)
+    if type(name) ~= "string" or name == "" then return nil end
+    local item = ns.LootMaster.ItemFor(itemId)      -- a fresh table: slot and type filled in
+    item.n, item.q = name, item.q or (type(quality) == "number" and quality or nil)
+    item.v = nil        -- it dropped and the client names it: no "not shown on Forever yet"
+    clientItems[itemId] = item
+    return item
+end
+
+local function KeepLevel()
+    local loot = ns.db and ns.db.settings and ns.db.settings.loot
+    return ns.LootHistory.Level(loot and loot.historyQuality)
+end
 
 local function RefreshHistory()
     local history = ns.db and ns.db.lootHistory
     local now = GetServerTime and GetServerTime() or time()
     local age = function(at) return ns.UIRoster.AgeText(at, now) end
-    local rows, hidden = UILoot.HistoryRows(history, ns.LootData.items, state.find, DateText, age)
+    local rows, hidden = UILoot.HistoryRows(history, ns.LootData.items, state.find, DateText, age, ClientItem)
     controls.history:SetItems(rows)
+    controls.keep:SetValue(KeepLevel())
     -- An empty list under a filter must read as the filter, not as lost history.
     local empty = HISTORY_EMPTY
     if hidden > 0 then
@@ -453,6 +504,8 @@ local function ShowView()
     controls.tier:SetShown(tier)
     controls.findLabel:SetShown(history)
     controls.find:SetShown(history)
+    controls.keepLabel:SetShown(history)
+    controls.keep:SetShown(history)
     controls.history:SetShown(history)
 end
 
@@ -478,6 +531,22 @@ local function Fit(width, height)
     controls.tier:Resize(width - 2 * PAD, listH)
     controls.history:Resize(width - 2 * PAD, listH)
     controls.wishlist:Resize(width - 2 * PAD, listH)
+end
+
+function UILoot.KeepTip(tip)
+    tip:AddLine("Keep history for")
+    tip:AddLine("The lowest item quality saved from now on, in raids only. An item whose quality the "
+        .. "game does not say is saved too.", 1, 1, 1, true)
+    tip:AddLine("Changing it never removes loot already in the history, and hides none of it.", 1, 1, 1, true)
+end
+
+-- The setting behind "Keep history for", from this tab or the Settings tab.
+function UILoot.SetKeep(level)
+    local settings = ns.db and ns.db.settings
+    if not settings then return end
+    if type(settings.loot) ~= "table" then settings.loot = {} end
+    settings.loot.historyQuality = ns.LootHistory.Level(level)
+    UILoot.Refresh()
 end
 
 local function BuildToolbar()
@@ -589,13 +658,24 @@ local function BuildToolbar()
 
     controls.findLabel = W.Label(page, "Find:")
     controls.findLabel:SetPoint("LEFT", controls.view, "RIGHT", 12, 0)
-    controls.find = W.EditBox(page, 220, 22, {
+    -- History toolbar, widths in px: view 100, the Find label (about 115 with a four-digit
+    -- "hidden" count) and its box 200: it ends near 435. Keep is 156 at the right edge and its
+    -- label about 34: on the 664 px minimum page they start at about 468.
+    controls.find = W.EditBox(page, 200, 22, {
         maxBytes = 60, placeholder = "date, raid, item or player",
         onEnter = function(text, box) state.find = text or ""; box:ClearFocus(); UILoot.Refresh() end,
         onEscape = function(box) box:SetText(""); state.find = ""; UILoot.Refresh() end,
     })
     controls.find:SetPoint("LEFT", controls.findLabel, "RIGHT", 6, 0)
     controls.find:SetText(state.find or "")
+
+    controls.keep = W.Choice(page, 156, 22, {
+        choices = ns.LootHistory.LEVELS, value = KeepLevel(), onChange = UILoot.SetKeep,
+    })
+    controls.keep:SetPoint("TOPRIGHT", page, "TOPRIGHT", -PAD, -TOP_BAR)
+    W.Tooltip(controls.keep, UILoot.KeepTip)
+    controls.keepLabel = W.Label(page, "Keep:")
+    controls.keepLabel:SetPoint("RIGHT", controls.keep, "LEFT", -6, 0)
 end
 
 local function BuildLists(width, height)
@@ -756,6 +836,10 @@ ns.OnReady("ui_loot", function()
                 return controls[name]
             end,
             onResize = function(w, h) if page then Fit(w, h) end end })
+        -- New loot shows at once in a History left open.
+        ns.UI.OnChange("ui_loot", function(kind)
+            if kind == "loot" and page and state.view == "history" and page:IsVisible() then UILoot.Refresh() end
+        end)
     end
 end)
 

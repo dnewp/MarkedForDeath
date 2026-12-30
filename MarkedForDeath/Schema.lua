@@ -68,8 +68,9 @@ Schema.Defaults = {
         },
         -- The master looter (LootMaster.lua): roll and council timers in seconds, the 5..1
         -- countdown, raid warning for the roll line, Award with no click, voting for yourself.
+        -- historyQuality: the lowest item quality the loot history saves (LootHistory.LEVELS).
         loot = { rollSeconds = 20, councilSeconds = 60, countdown = true, warning = false, autoAward = false,
-            voteSelf = false },
+            voteSelf = false, historyQuality = 3 },
     },
     plans = {},       -- default = seat plan, ["i:<id>"] = seat plan once edited
     rules = {},       -- [instanceKey] = { ["n:<name>" | "id:<npc>"] = rule }
@@ -87,7 +88,7 @@ Schema.Defaults = {
     rosters = {},     -- ["10" | "20" | "40"] = roster (Roster.lua)
     attendance = { nights = {}, snapshots = {} },   -- Attendance.lua: one entry per raid night, never deleted;
                                     -- snapshots: the copied raid snapshots the export sends (at most 20)
-    lootHistory = { nights = {} },  -- LootHistory.lua: awards and drops per raid night
+    lootHistory = { nights = {} },  -- LootHistory.lua: awards, drops and loot lines per raid night, never deleted
     guilds = {},      -- Officers.lua: [guild key] = { name, officerRanks = { rankIndexes, setBy, setAt }, realm, takenAt, takenBy, ranks, roster }
     companionChars = {},   -- Link.lua: [guid] = { guid, name, class, level, seenAt, realm, guild, link = { code, at } }
     prioCrossed = {},               -- LootCard.lua: [phaseId][teamId][itemId][guid] = when an award crossed the name off

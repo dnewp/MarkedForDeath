@@ -3,6 +3,13 @@
 Each release has a section headed `## <version>`. The release workflow posts that section
 as the changelog on CurseForge and on the GitHub release, and stops if it is missing.
 
+## 0.8.1
+
+- Raid loot history for everyone, not only the master looter: Loot tab, History. It never clears itself.
+- Choose the lowest quality it saves with Keep, in that view or in Settings. It starts at rare. Changing it never removes what is already saved.
+- The history is for raids: dungeon loot is left out.
+- Close the game completely and start it again after updating.
+
 ## 0.8.0
 
 - A new look: the windows now wear WoW Forever's own bronze and leather, with gold headings.

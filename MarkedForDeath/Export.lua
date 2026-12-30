@@ -215,7 +215,9 @@ function Export.Build(db, ctx)
     if type(nights) == "table" and #nights > 0 then out.attendance = ns.Attendance.ExportDoc(nights) end
     local loot = db.lootHistory
     if type(loot) == "table" and type(loot.nights) == "table" and #loot.nights > 0 then
-        out.lootHistory = ns.LootHistory.ExportDoc(loot, ctx.lootMaster)
+        -- Loot lines seen in chat are not in the format: nights of only those make no document.
+        local doc = ns.LootHistory.ExportDoc(loot, ctx.lootMaster)
+        if #doc.nights > 0 then out.lootHistory = doc end
     end
     return out
 end

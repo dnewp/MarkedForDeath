@@ -20,7 +20,7 @@ local W = LibStub("LibICWidgets-1.0")
 
 OUI.NAME = "MarkedForDeathTutorial"
 local WIDTH = 460                       -- px
-local HEIGHT = { welcome = 252, whatsnew = 252, tour = 148 }   -- px
+local HEIGHT = { welcome = 252, whatsnew = 300, tour = 148 }   -- px; two versions' notes fit
 local PAD, TITLE_H = 12, 24             -- px
 local TRACK_W, TRACK_H = 140, 26        -- px, one of the welcome's three walks
 local TRACK_TOP = 128                   -- px from the window top to those
