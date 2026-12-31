@@ -43,10 +43,12 @@ Where the ids come from (facts only; no code, file or table layout is copied):
 Hyjal Summit, Barrow Deeps and Onyxia's Lair open on 2026-12-09. Their Map rows are
 encrypted, so the sizes are the announced ones and a capture's GetInstanceInfo size
 replaces them. Their encounter ids are known (Hyjal 3337-3349, Barrow 3483-3491) but most
-names are encrypted, so those are listed under a placeholder, "Hyjal Summit boss (3337)",
-until the first capture brings the real name (the merge replaces any name it differs
-from). Barrow has 9 ids for 8 bosses: one is likely a wing completion, which one is not
-known yet. The client files Krol'dok Stronghold as a raid with a lockout; it is listed as a
+names are encrypted there, so the names are the ones the client writes in the combat log at
+each pull (ENCOUNTER_START, from the raid logs uploaded to Logs Forever by 2026-12-31).
+Nythus the Dreambound (3348) has no logged pull: it is the one Hyjal boss and the one id
+left over. A capture replaces any name it differs from. The Rules tab's fight names
+(Mobs.fights) are shorter in places and are matched by encounter id, not by name.
+The client files Krol'dok Stronghold as a raid with a lockout; it is listed as a
 5-player dungeon (party, 5): its encounters log a group of 5 (a test run, 2026-11-15). All 13 Hyjal ids are bosses: 3340, 3343, 3346
 and 3348 are the kills that complete each wing (the client's wing trackers each need one
 "defeat encounter"), not separate wing encounters. The five dungeons' encounters are listed in
@@ -58,10 +60,6 @@ Sunken Temple (the rework, 3582-3589), Excavation Site: Wetlands, Hall of Thanes
 Dalaran and Ruins of Lordaeron. Ruins of Lordaeron's 3356 has no row, so it is left out.
 Half-Pint Tavern (map 3002: Deathulus 3369, Crushfist Bloodbreaker 3371) is not listed: its
 Map row is encrypted, so its kind and size are not known.
-Hyjal, provisional: the client's sound emitters number the bosses ("Boss 3" is
-Time-Lost Battalion, 3339), which would make 3344 "Old Gloomlurker" and 3345 "Gharalis the
-Abyssal". That is an inference, and IsPlaceholder only knows the "boss (<id>)" form, so the
-two stay placeholders until a capture names them.
 ]]
 
 ns.Instances = ns.Instances or {}
@@ -111,7 +109,7 @@ Instances.list = {
     [2959] = { name = "City of Dalaran", kind = "party", size = 5, forever = true, src = "fdj", encounters = { [3298] = "Arcane Anomaly", [3299] = "Fel Ancient", [3300] = "Mana Devourer", [3301] = "Mana Elemental", [3302] = "Unstable Sentinel", [3303] = "Shade of the Archmage", [3310] = "Lyn the Ignored", [3311] = "Atrexis the Grave Knight", [3312] = "Mana Wraith" } },
     [2970] = { name = "The Drowned City", kind = "party", size = 5, forever = true, src = "datamine", encounters = { [3474] = "Zul'Alai", [3475] = "Var'Taka", [3476] = "Captain Dreadrise", [3478] = "Deathless Guardians", [3479] = "Min'loth the Serpent", [3511] = "Primeval Elemental" } },
     [2974] = { name = "Blackmaw Hold", kind = "party", size = 5, forever = true, src = "datamine", encounters = { [3315] = "Withermaw", [3316] = "Impaan the Imprisoner", [3322] = "Bonesnout the Unbroken", [3323] = "Blackmaw Behemoth", [3327] = "Elder Shaman Bloodmane", [3334] = "Varrox Bleakhoof", [3336] = "Unbound Spirit" } },
-    [2981] = { name = "Hyjal Summit", kind = "raid", size = 20, forever = true, src = "datamine", encounters = { [3337] = "Hyjal Summit boss (3337)", [3338] = "Hyjal Summit boss (3338)", [3339] = "Time-Lost Battalion", [3340] = "Hyjal Summit boss (3340)", [3341] = "Hyjal Summit boss (3341)", [3342] = "Hyjal Summit boss (3342)", [3343] = "Hyjal Summit boss (3343)", [3344] = "Hyjal Summit boss (3344)", [3345] = "Hyjal Summit boss (3345)", [3346] = "Hyjal Summit boss (3346)", [3347] = "Hyjal Summit boss (3347)", [3348] = "Hyjal Summit boss (3348)", [3349] = "The Wild King" } },
+    [2981] = { name = "Hyjal Summit", kind = "raid", size = 20, forever = true, src = "datamine", encounters = { [3337] = "Bandalar, Summit Guardian", [3338] = "Old Gloomlurker", [3339] = "Time-Lost Battalion", [3340] = "Sylvestris and Stormwraith", [3341] = "Priestess of the Eclipse", [3342] = "The Restoration of Ala'ro", [3343] = "Tracker Stillwind", [3344] = "Ancient of Decay", [3345] = "Gharalis the Abyssal", [3346] = "Kathris the Haunted", [3347] = "Council of Thorns", [3348] = "Nythus the Dreambound", [3349] = "The Wild King" } },
     [2994] = { name = "Alcaz Prison", kind = "party", size = 5, forever = true, src = "datamine", encounters = { [3403] = "Overseer Wrex", [3409] = "Blazeroar", [3410] = "Tidemistress Ca'zass", [3415] = "The Questioner", [3418] = "Katerina the Cleaner" } },
     [2997] = { name = "Darkspear Islands", kind = "unknown", forever = true, src = "questie" },
     [2998] = { name = "Excavation Site: Wetlands", kind = "party", size = 5, forever = true, src = "fdj", encounters = { [3644] = "Highland Horror" } },
@@ -119,7 +117,7 @@ Instances.list = {
     [3001] = { name = "The Shaper's Terrace", kind = "party", size = 5, forever = true, src = "datamine", encounters = { [3498] = "Titanosaur", [3499] = "Ravasaur Hunters", [3500] = "Thunderhoof", [3501] = "Venomridge", [3502] = "Nanaya", [3503] = "Cinder", [3504] = "King Op", [3505] = "Bolt", [3507] = "Direhorn Matriarch", [3597] = "Snowtalon", [3600] = "Vitrix" } },
     [3005] = { name = "Battle for Gilneas", kind = "unknown", forever = true, src = "questie" },
     [3039] = { name = "Krol'dok Stronghold", kind = "party", size = 5, forever = true, src = "datamine", encounters = { [3449] = "Nar'gurk", [3450] = "Slavecrusher Grox", [3451] = "Overseer Mugg", [3452] = "Twilight Commander Zarmok", [3453] = "Handler Ashka" } },
-    [3052] = { name = "Barrow Deeps", kind = "raid", size = 10, forever = true, src = "datamine", encounters = { [3483] = "Barrow Deeps boss (3483)", [3484] = "Barrow Deeps boss (3484)", [3485] = "Barrow Deeps boss (3485)", [3486] = "Barrow Deeps boss (3486)", [3487] = "Barrow Deeps boss (3487)", [3488] = "Barrow Deeps boss (3488)", [3489] = "Barrow Deeps boss (3489)", [3490] = "Barrow Deeps boss (3490)", [3491] = "Barrow Deeps boss (3491)" } },
+    [3052] = { name = "Barrow Deeps", kind = "raid", size = 10, forever = true, src = "datamine", encounters = { [3483] = "Well of Sorrow", [3484] = "Amethrax", [3485] = "Torment of the Sayaad", [3486] = "Elder Tangleclaw", [3487] = "Del'lynar Songwood", [3488] = "Umbrinoth", [3489] = "Khalith the Dreadspinner", [3490] = "Sonya Darkhallow", [3491] = "Chillhowl" } },
     [3065] = { name = "Hall of Thanes", kind = "party", size = 5, forever = true, src = "fdj", encounters = { [3496] = "Durgen Dirgehammer" } },
     [3109] = { name = "Manor Mistmantle", kind = "unknown", forever = true, src = "questie" },
 }

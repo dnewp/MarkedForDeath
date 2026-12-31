@@ -12,6 +12,9 @@ Plain words for players: what they can do now and where, one line each.
 ns.WhatsNew = ns.WhatsNew or {}
 
 ns.WhatsNew.NOTES = {
+    { version = "0.9.1", lines = {
+        "The Deaths tab lists the bosses of Hyjal Summit and Barrow Deeps by name.",
+    } },
     { version = "0.9.0", lines = {
         "Raid cooldowns on screen: who has battle res, Soulstone, Ankh, Innervate and more, and when each is back.",
         "It opens by itself when you lead or assist a raid. Drag it anywhere. Pick the spells in Settings, or type /mfd cd.",

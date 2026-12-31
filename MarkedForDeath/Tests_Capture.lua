@@ -175,23 +175,56 @@ T.Case("Instances: the datamined encounters of the older dungeons resolve to the
     T.Eq(Instances.Encounter(3356), nil, "Ruins of Lordaeron's 3356 has no row")
     T.Eq(Instances.Get(3002), nil, "Half-Pint Tavern is not listed")
     T.Eq(Instances.Encounter(3369), nil, "nor its encounters")
-    T.Eq(select(3, Instances.Encounter(3344)), true, "Hyjal 3344 stays a placeholder")
-    T.Eq(select(3, Instances.Encounter(3345)), true, "Hyjal 3345 stays a placeholder")
 end)
 
-T.Case("Instances: every raid encounter id resolves to its raid", function()
-    for encID = 3337, 3349 do
-        local name, instance, placeholder = Instances.Encounter(encID)
-        T.Eq(instance, 2981, "encounter " .. encID .. " in Hyjal")
-        local named = encID == 3339 or encID == 3349
-        T.Eq(placeholder, not named, "encounter " .. encID .. " placeholder")
-        if not named then T.Eq(name, "Hyjal Summit boss (" .. encID .. ")", "placeholder " .. encID) end
+-- The names the client logs at each pull; none may fall back to "<instance> boss (<id>)".
+local RAID_BOSSES = {
+    [2981] = {
+        [3337] = "Bandalar, Summit Guardian",
+        [3338] = "Old Gloomlurker",
+        [3339] = "Time-Lost Battalion",
+        [3340] = "Sylvestris and Stormwraith",
+        [3341] = "Priestess of the Eclipse",
+        [3342] = "The Restoration of Ala'ro",
+        [3343] = "Tracker Stillwind",
+        [3344] = "Ancient of Decay",
+        [3345] = "Gharalis the Abyssal",
+        [3346] = "Kathris the Haunted",
+        [3347] = "Council of Thorns",
+        [3348] = "Nythus the Dreambound",
+        [3349] = "The Wild King",
+    },
+    [3052] = {
+        [3483] = "Well of Sorrow",
+        [3484] = "Amethrax",
+        [3485] = "Torment of the Sayaad",
+        [3486] = "Elder Tangleclaw",
+        [3487] = "Del'lynar Songwood",
+        [3488] = "Umbrinoth",
+        [3489] = "Khalith the Dreadspinner",
+        [3490] = "Sonya Darkhallow",
+        [3491] = "Chillhowl",
+    },
+}
+
+T.Case("Instances: every raid encounter resolves to its raid by its real name", function()
+    for raid, bosses in pairs(RAID_BOSSES) do
+        T.Eq(Count(Instances.Get(raid).encounters), Count(bosses), raid .. " encounter count")
+        for encID, want in pairs(bosses) do
+            local name, instance = Instances.Encounter(encID)
+            T.Eq(name, want, "encounter " .. encID)
+            T.Eq(instance, raid, "encounter " .. encID .. " instance")
+        end
     end
-    for encID = 3483, 3491 do
-        local name, instance, placeholder = Instances.Encounter(encID)
-        T.Eq(instance, 3052, "encounter " .. encID .. " in Barrow Deeps")
-        T.Eq(name, "Barrow Deeps boss (" .. encID .. ")", "placeholder " .. encID)
-        T.True(placeholder, "encounter " .. encID .. " is a placeholder")
+    for id, entry in pairs(Instances.list) do
+        for encID, name in pairs(entry.encounters or {}) do
+            T.Eq(Instances.IsPlaceholder(name, encID), false, id .. " encounter " .. encID .. " is named")
+        end
+    end
+    for raid, fights in pairs(Mobs.fights) do
+        for _, fight in ipairs(fights) do
+            T.Eq(select(2, Instances.Encounter(fight.encounter)), raid, fight.fight .. " is on the deaths tab's list")
+        end
     end
     T.Eq(select(3, Instances.Encounter(3303)), false, "a real name is no placeholder")
     T.Eq(Instances.IsPlaceholder("Hyjal Summit boss (3337)", 3338), false, "another id's placeholder")

@@ -3,6 +3,10 @@
 Each release has a section headed `## <version>`. The release workflow posts that section
 as the changelog on CurseForge and on the GitHub release, and stops if it is missing.
 
+## 0.9.1
+
+- The Deaths tab lists the bosses of Hyjal Summit and Barrow Deeps by name, not by a number.
+
 ## 0.9.0
 
 **Raid cooldowns**
