@@ -23,7 +23,8 @@ button (probe f101e96). A mouse click on the bar, a press while the bar is hidde
 all and Re-mark are not yet proven, and their tooltips say so.
 
 Layout, px: the bar is PAD round a row of four BTN_W x BTN_H buttons GAP apart, with a
-KEY_H line of key text under them.
+KEY_H line of key text under them, then the fight row: back, the fight whose marks the
+buttons hold, and next.
 ]]
 
 ns.UIBar = ns.UIBar or {}
@@ -36,7 +37,9 @@ local Restrict = LibStub("LibICRestrict-1.0")
 local NAME = "MarkedForDeathBar"
 local BTN_W, BTN_H, GAP, PAD, KEY_H = 88, 22, 6, 8, 12   -- px
 local BAR_W = PAD * 2 + BTN_W * 4 + GAP * 3                -- px
-local BAR_H = PAD + BTN_H + 2 + KEY_H + PAD - 2            -- px
+local STOP_H, STEP_W = 20, 26                              -- px: the fight row under the keys
+local STOP_TOP = PAD + BTN_H + 2 + KEY_H + 4               -- px from the bar's top
+local BAR_H = STOP_TOP + STOP_H + PAD                      -- px
 local DEFAULT_FX, DEFAULT_FY = 0.38, 0.72                  -- fractions of the screen
 
 local TIPS = {
@@ -111,6 +114,7 @@ end
 
 local bar
 local skins = {}        -- kind -> { label, key }
+local fightRow          -- { back, next, label }
 
 local function Saved()
     local cdb = ns.cdb
@@ -137,6 +141,11 @@ local function Paint()
         skin.key:SetText(key or "no key")
         skin.key:SetRole(key and "textDim" or "warn")
     end
+    local stop, at, count = MB.Stop()
+    fightRow.label:SetText(MB.StopText(stop))
+    fightRow.label:SetRole(MB.Stale("pack") and "warn" or stop and "text" or "textDim")
+    fightRow.back:SetEnabled(at > 1)
+    fightRow.next:SetEnabled(at < count)
 end
 
 -- Shows or hides the bar as saved. Out of combat only: the buttons are secure children.
@@ -207,6 +216,34 @@ local function Build()
         tip:AddLine("Marked For Death")
         tip:AddLine("Drag to move. /mfd bar lock pins it; /mfd bar hide hides it.", 1, 1, 1, true)
     end, "ANCHOR_TOP")
+    local function Step(text, dir, title)
+        local b = W.Button(bar, text, STEP_W, STOP_H, { onClick = function() MB.StepStop(dir) end })
+        b:SetPoint(dir < 0 and "TOPLEFT" or "TOPRIGHT", bar, dir < 0 and "TOPLEFT" or "TOPRIGHT",
+            dir < 0 and PAD or -PAD, -STOP_TOP)
+        W.Tooltip(b, function(tip)
+            tip:AddLine(title)
+            tip:AddLine("Mark pack marks one fight or trash section at a time. It moves on by itself when a boss dies. "
+                .. "In combat the change waits until combat ends.", 1, 1, 1, true)
+            tip:AddLine(dir > 0 and "Same as /mfd next. For a key: /mfd keys next CTRL-5." or "Same as /mfd back.", 0.7, 0.7, 0.7)
+        end)
+        return b
+    end
+    fightRow = { back = Step("<", -1, "The fight before"), next = Step(">", 1, "Next fight") }
+    fightRow.label = W.Label(bar, "", { justify = "CENTER" })
+    fightRow.label:SetPoint("LEFT", fightRow.back, "RIGHT", 6, 0)
+    local heals = W.Button(bar, "Heals", 54, STOP_H, { onClick = function() ns.Healers.Call() end })
+    heals:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -PAD, -STOP_TOP)
+    W.Tooltip(heals, function(tip)
+        tip:AddLine("Call out healers")
+        local lines = ns.Healers.Lines(ns.Healers.Now())
+        for _, line in ipairs(lines) do tip:AddLine(line, 1, 1, 1, true) end
+        tip:AddLine(#lines > 0 and "Click to post it to the group. Change it on the Healers tab: /mfd healers."
+            or "No healers listed yet: /mfd healers.", 0.7, 0.7, 0.7, true)
+    end)
+    fightRow.next:ClearAllPoints()
+    fightRow.next:SetPoint("RIGHT", heals, "LEFT", -6, 0)
+    fightRow.label:SetPoint("RIGHT", fightRow.next, "LEFT", -6, 0)
+    fightRow.label:SetWordWrap(false)
     Place()
     local ok, why = MB.Build(bar, bar)
     if ok then Layout() else ns.Debug("marking bar waits: " .. tostring(why)) end
@@ -304,7 +341,7 @@ function UIBar.BuildSlot(barFrame, guide)
     slot.keysButton:SetPoint("LEFT", slot.barButton, "RIGHT", 6, 0)
     W.Tooltip(slot.keysButton, function(tip)
         tip:AddLine("Keys")
-        for _, kind in ipairs(MB.ORDER) do
+        for _, kind in ipairs(MB.KEY_ORDER) do
             local key = MB.KeyLabel(kind)
             if key then
                 tip:AddLine(MB.LABELS[kind] .. ": " .. key, 1, 1, 1)

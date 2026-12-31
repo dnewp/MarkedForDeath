@@ -81,6 +81,7 @@ Schema.Defaults = {
     check = {
         columns = { flask = true, food = true, buffs = true, durability = true, version = true },
         minDurability = 50,   -- percent
+        popup = true,         -- UI_SelfCheck.lua: show what you are missing on a raid's ready check
     },
     learned = {},     -- [instanceKey] = { [npcID] = { name, seen } }, readable sightings only
     capture = { instances = {}, encounters = {}, npcs = {}, auras = {}, hidden = 0 },
@@ -99,6 +100,13 @@ Schema.Defaults = {
 Schema.CharDefaults = {
     windows = { main = {}, assignments = {}, board = {}, looter = {}, rollPopup = {}, councilPopup = {}, card = {} },
     bar = { shown = true, locked = false, outsideRaid = false },
+    -- The cooldown window (UI_Cooldowns.lua): show = "lead" | "group" | "off", was (the
+    -- choice before "off"), locked, fx, fy;
+    -- track[key] = true or false where the player changed a spell. Then what CooldownWatch.lua
+    -- knows: running timers and carried Soulstones by guid, the player's own cooldown lengths,
+    -- and how many casts of other players the client let it read.
+    cooldowns = { show = "lead", locked = false, track = {}, timers = {}, stones = {}, lengths = {}, seen = {} },
+    selfcheck = {},   -- UI_SelfCheck.lua: fx, fy, the window's place
     planEditing = "default",
     -- The Loot tab's picks: view, instance id, "Usable by me", tier slot.
     loot = { view = "tables", mine = true, slot = "chest", find = "" },

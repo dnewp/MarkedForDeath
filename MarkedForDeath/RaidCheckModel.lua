@@ -67,11 +67,11 @@ local function IconOf(aura, name)
 end
 Model.IconOf = IconOf
 
-local function AddElixir(state, name, slot, icon)
+local function AddElixir(state, name, icon)
     for _, e in ipairs(state.elixirs) do
         if e.name == name then return end
     end
-    state.elixirs[#state.elixirs + 1] = { name = name, slot = slot, icon = icon }
+    state.elixirs[#state.elixirs + 1] = { name = name, icon = icon }
 end
 
 local function AddUnlisted(state, name)
@@ -106,10 +106,10 @@ local function Fallback(state, aura, data)
         state.flask = state.flask or name
         AddUnlisted(state, name)
     elseif name and fb.names and fb.names[name] then
-        AddElixir(state, name, fb.names[name], IconOf(aura, name))
+        AddElixir(state, name, IconOf(aura, name))
         AddUnlisted(state, name)
     elseif name and fb.elixirWord and name:find(fb.elixirWord, 1, true) then
-        AddElixir(state, name, nil, IconOf(aura, name))
+        AddElixir(state, name, IconOf(aura, name))
         AddUnlisted(state, name)
     end
 end
@@ -125,7 +125,7 @@ Returns the state:
     readable    false when there is nothing to go on; then `why` says so
     partial     some aura could not be read, so an absence is not proof
     buffs       { [key] = true }      blessings { [key] = true }
-    flask       its name, or nil      elixirs   { { name, slot } }
+    flask       its name, or nil      elixirs   { { name, icon } }
     food        its name, or nil      unlisted  { [name] = true }, matched by name only
     eating      true while sitting down to eat (Auras.EATING), else nil
     drinking    true while drinking (Auras.DRINKING), else nil; drinkLeft: see AddDrinking
@@ -170,7 +170,7 @@ function Model.Classify(auras, lookup, data)
                 if not state.flask then state.icons.flask = IconOf(aura, e.name) end
                 state.flask = state.flask or e.name
             elseif e.what == "elixir" then
-                AddElixir(state, e.name, e.slot, IconOf(aura, e.name))
+                AddElixir(state, e.name, IconOf(aura, e.name))
             elseif e.what == "food" then
                 if not state.food then state.icons.food = IconOf(aura, e.name) end
                 state.food = state.food or e.name
@@ -271,15 +271,6 @@ function Model.Columns(columns, data)
     if columns.durability ~= false then out[#out + 1] = { key = "DUR", label = "Dur", kind = "durability" } end
     if columns.version ~= false then out[#out + 1] = { key = "VER", label = "Ver", kind = "version" } end
     return out
-end
-
--- The words for half a flask requirement: the slot the member still needs, when the one
--- elixir they hold has a known slot.
-local function ElixirLabel(state)
-    local one = state.elixirs[1]
-    if one and one.slot == "battle" then return "Guardian elixir" end
-    if one and one.slot == "guardian" then return "Battle elixir" end
-    return "Second elixir"
 end
 
 -- Whether version `a` is older than `b`, part by part as numbers. nil when either is not
@@ -392,7 +383,7 @@ function Model.Status(state, column, ctx, extra)
         local n = #state.elixirs
         if n >= 2 then return Model.OK, n .. " elixirs", nil, MetIcons(state, kind) end
         if state.partial then return Model.UNKNOWN, n == 1 and "1 elixir" or "?" end
-        if n == 1 then return Model.MISSING, "1 elixir", ElixirLabel(state) end
+        if n == 1 then return Model.MISSING, "1 elixir", "Second elixir" end
         return Model.MISSING, "-", "Flask or elixirs"
     end
 

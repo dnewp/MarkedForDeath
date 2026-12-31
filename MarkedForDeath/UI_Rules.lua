@@ -16,12 +16,20 @@ with "Keep a copy". Every edit calls ns.Comms.RulesChanged() so the group hears 
 
     UIRules.KeyChoices(db, names)      the instance picker's { value, label } list
     UIRules.Items(merged, mine, sources, marks)  list rows in rank order
+    UIRules.Grouped(items, groups, view, current)  those rows under a heading per fight
+    UIRules.FoundGroups(rows, sections)  Find's rows under the same headings
+    UIRules.AddMany(set, rows, intent) many found mobs at once
     UIRules.Add(set, text, intent)     a rule from a typed name or npc id, last in the order
     UIRules.KnownMobs(key, byInstance, likely)  the mobs Find lists, likely ones last and marked
-    UIRules.Search(mobs, query, set)   those whose name holds the typed text; listed ones marked
+    UIRules.OnePerName(mobs)           copies of one name in one instance as a single row
+    UIRules.Search(mobs, query, set)   those whose name or fight holds the typed text; listed
+                                       ones marked
+    UIRules.Pick(rows, text)           the row Enter adds: the only one, or the exact name
     UIRules.AddMob(set, mob, intent)   a found mob as a rule by name and npc id, last
-    UIRules.Move(set, keys, dir)       moves the chosen rules one place up (-1) or down (+1)
-    UIRules.Apply(set, keys, field, value)  job, fallback or max count for many rules
+    UIRules.Move(set, keys, dir, within)  moves the chosen rules one place up (-1) or down (+1)
+    UIRules.Apply(set, keys, field, value)  job, icon, fallback or max count for many rules
+    UIRules.Sort(rows, column, ascending, place)  Find's rows by a column, blanks last
+    UIRules.FightOf(row)               the fight a found mob belongs to; a boss's own name
     UIRules.Delete(set, keys)
     UIRules.Paste(set, rules)          a pasted list goes on top in its order; the rest follow
     UIRules.Import(byKey, loaded)      a loaded file merged in; matches updated, nothing deleted
@@ -33,7 +41,8 @@ Layout, px from the page top: picker and file buttons 0, add row 30, selection t
 (all 22 high), note 90, then the list (header row above its scroll) from 110 to the page's
 bottom. Paste, Share and Load swap the list for a text area in the same rectangle, with its
 own buttons in the note's row, so nothing is ever drawn over the list. Find swaps it the
-same way for the known mobs, narrowed as you type in the add box.
+same way for the known mobs, narrowed as you type in the add box. Typing two letters that
+match a known mob opens it by itself, and clearing the box closes it again.
 ]]
 
 ns.UIRules = ns.UIRules or {}
@@ -51,6 +60,7 @@ local HERE = "here"    -- the picker value that follows where the player is
 -- Pure
 --------------------------------------------------------------------------------
 
+-- Raids only: a dungeon's rules still work there, and show under "Where I am" inside it.
 function UIRules.KeyChoices(db, names, pending)
     local out = { { HERE, "Where I am" } }
     local seen, rest = {}, {}
@@ -59,6 +69,8 @@ function UIRules.KeyChoices(db, names, pending)
         -- is filed there at the next RuleAdopt.Sync, so the name entry would be stale.
         key = ns.UI.KnownKey(key, names)
         if type(key) ~= "string" or seen[key] or not Rules.IsInstanceKey(key) then return end
+        local id = ns.Instances.IdFromKey(key)
+        if id and not ns.Instances.IsRaid(id, names or {}) then return end
         seen[key] = true
         rest[#rest + 1] = { key, ns.UI.KeyLabel(key, names) }
     end
@@ -71,7 +83,7 @@ function UIRules.KeyChoices(db, names, pending)
     -- instance the first time anyone with them walks in.
     pending = pending or (ns.Instances and ns.Instances.pending) or {}
     for _, entry in ipairs(pending) do
-        if type(entry) == "table" then Add(Rules.PendingKey(entry.name)) end
+        if type(entry) == "table" and entry.kind ~= "party" then Add(Rules.PendingKey(entry.name)) end
     end
     table.sort(rest, function(a, b)
         -- The open world first, then instances by name, then ones not open yet, Anniversary
@@ -105,6 +117,53 @@ function UIRules.Items(merged, mine, sources, marks)
             from = (not isMine) and (sources and sources[entry.key] or entry.rule.from or "someone else") or nil,
             icon = mark.icon, why = mark.why,
         }
+    end
+    return out
+end
+
+local VIEW_KINDS = {
+    boss = { boss = true },
+    trash = { trash = true, other = true },
+}
+UIRules.VIEWS = { { "fight", "By fight" }, { "order", "Kill order" }, { "boss", "Bosses" }, { "trash", "Trash" } }
+
+--[[
+items: Items' answer. groups: MarkButtons.Groups' answer. view: a value of UIRules.VIEWS;
+"order" is one list. current: the id of the section Mark pack holds, or nil. A place without
+sections is one list whatever the view. Returns the rows to show: headings { header = true,
+section, keys, count, presses, current } each followed by its rules, copied from items with pos counted
+inside the section and its own icon, why, press and presses. A rule can be under two headings.
+]]
+function UIRules.Grouped(items, groups, view, current)
+    local byKey, out = {}, {}
+    for _, item in ipairs(items) do byKey[item.key] = item end
+    local function Row(group, key, pos)
+        local item = byKey[key]
+        if not item then return nil end
+        local mark, row = group.marks[key] or {}, {}
+        for k, v in pairs(item) do row[k] = v end
+        row.pos, row.icon, row.why, row.press = pos, mark.icon, mark.why, mark.press
+        row.presses, row.section = #group.presses.pages, group.section
+        return row
+    end
+    if view == "order" or not (groups[1] and groups[1].section) then
+        local seen = {}
+        for _, group in ipairs(groups) do
+            for _, key in ipairs(group.keys) do
+                if not seen[key] then seen[key] = Row(group, key, byKey[key] and byKey[key].pos) end
+            end
+        end
+        for i, item in ipairs(items) do out[i] = seen[item.key] or item end
+        return out
+    end
+    local kinds = VIEW_KINDS[view]
+    for _, group in ipairs(groups) do
+        if not kinds or kinds[group.section.kind] then
+            out[#out + 1] = { header = true, section = group.section, keys = group.keys, count = #group.keys,
+                presses = #group.presses.pages,
+                current = group.section.id == current }
+            for i, key in ipairs(group.keys) do out[#out + 1] = Row(group, key, i) end
+        end
     end
     return out
 end
@@ -144,12 +203,13 @@ function UIRules.KnownMobs(key, byInstance, likely)
     if id then
         local out = Mobs.ForInstance(id, byInstance)
         for _, mob in ipairs(Mobs.Likely(id, likely, byInstance)) do out[#out + 1] = mob end
-        return out
+        return UIRules.OnePerName(out)
     end
     local out = {}
     for instance, mobs in pairs(byInstance) do
         for npc, entry in pairs(mobs) do
-            out[#out + 1] = { id = npc, name = entry.name, boss = entry.boss == true, instance = instance }
+            out[#out + 1] = { id = npc, name = entry.name, boss = entry.boss == true, instance = instance,
+                creature = entry.creature, fight = entry.fight }
         end
     end
     for instance in pairs(likely) do
@@ -164,25 +224,155 @@ function UIRules.KnownMobs(key, byInstance, likely)
         if a.instance ~= b.instance then return a.instance < b.instance end
         return a.id < b.id
     end)
+    return UIRules.OnePerName(out)
+end
+
+local function Join(have, more)
+    if not more or have == more then return have end
+    if not have then return more end
+    for part in have:gmatch("[^,]+") do
+        if Util.Trim(part) == more then return have end
+    end
+    return have .. ", " .. more
+end
+
+--[[
+mobs: a mob list. A raid has several npcs of one name (three Blackthorne Sentinels), and a
+rule names a mob, so they are one row: the first of them, a boss if any is, with every
+creature type and fight the copies have. add is true when every copy belongs to a fight.
+]]
+function UIRules.OnePerName(mobs)
+    local out, at = {}, {}
+    for _, mob in ipairs(mobs) do
+        local key = (mob.instance or 0) .. ":" .. tostring(mob.name):lower()
+        local row = at[key]
+        if not row then
+            row = {}
+            for k, v in pairs(mob) do row[k] = v end
+            row.add = mob.fight ~= nil and mob.boss ~= true or nil
+            at[key] = row
+            out[#out + 1] = row
+        else
+            if mob.boss and not row.boss then row.boss, row.id = true, mob.id end
+            row.creature = Join(row.creature, mob.creature)
+            row.fight = Join(row.fight, mob.fight)
+            if not mob.fight or row.boss then row.add = nil end
+        end
+    end
     return out
 end
 
--- mobs: KnownMobs' list. Returns the ones whose name holds query (any case, plain text,
--- empty matches all), each with `added` when set already has a rule for that mob.
+-- mobs: KnownMobs' list. Returns the ones whose name or fight holds query (any case, plain
+-- text, empty matches all), each with `added` when set already has a rule for that mob.
 function UIRules.Search(mobs, query, set)
     local want = Util.Trim(tostring(query or "")):lower()
     local out = {}
     for _, mob in ipairs(mobs or {}) do
-        if type(mob.name) == "string" and (want == "" or mob.name:lower():find(want, 1, true)) then
-            local probe = Rules.New({ name = mob.name, npcID = mob.id, intent = "KILL", rank = Rules.RANK_STEP })
+        if type(mob.name) == "string" and (want == "" or mob.name:lower():find(want, 1, true)
+            or (mob.fight and mob.fight:lower():find(want, 1, true))) then
             out[#out + 1] = {
                 id = mob.id, name = mob.name, boss = mob.boss == true, instance = mob.instance,
-                likely = mob.likely == true,
-                added = probe ~= nil and set ~= nil and Rules.Match(set, probe) ~= nil,
+                likely = mob.likely == true, creature = mob.creature, fight = mob.fight, add = mob.add == true,
+                added = false,
             }
         end
     end
+    if set then
+        -- One pass over the set for all rows, not one per row: this runs on every key typed.
+        local probes = {}
+        for i, row in ipairs(out) do probes[i] = { key = i, npcID = row.id, name = row.name } end
+        for i in pairs(Rules.Resolve(set, probes)) do out[i].added = true end
+    end
     return out
+end
+
+function UIRules.FightOf(row)
+    return row.fight or (row.boss and row.name) or nil
+end
+
+-- rows: Search's. sections: Mobs.Sections' answer. Returns rows under a heading for each
+-- section that has any, in the order they are killed there: { header = true, name, rows,
+-- left = how many are not in the list yet }. The "maybe" mobs come last, under their own.
+function UIRules.FoundGroups(rows, sections)
+    local byName, out, maybe = {}, {}, {}
+    for _, row in ipairs(rows) do
+        if row.likely then maybe[#maybe + 1] = row else byName[row.name:lower()] = row end
+    end
+    local function Group(name, list)
+        if #list == 0 then return end
+        local left = 0
+        for _, row in ipairs(list) do if not row.added then left = left + 1 end end
+        out[#out + 1] = { header = true, name = name, rows = list, left = left }
+        for _, row in ipairs(list) do out[#out + 1] = row end
+    end
+    for _, section in ipairs(sections) do
+        local list = {}
+        for _, name in ipairs(section.names) do
+            if byName[name] then list[#list + 1] = byName[name] end
+        end
+        Group(section.name, list)
+    end
+    Group("Maybe here, not seen yet", maybe)
+    return out
+end
+
+-- rows: Search's rows (headings are passed over). Adds a rule for each one not in set, last
+-- and in this order. Returns how many were added.
+function UIRules.AddMany(set, rows, intent)
+    local added = 0
+    for _, row in ipairs(rows) do
+        if not row.header and not row.added and UIRules.AddMob(set, row, intent) then added = added + 1 end
+    end
+    return added
+end
+
+local KIND_ORDER = { boss = "1", add = "2", maybe = "4" }   -- 3 is the rest, plain trash
+
+-- rows: Search's, sorted in place and returned. column: a key of Find's columns; ascending:
+-- false for Z to A. A row with nothing in that column goes last either way. Equal rows keep
+-- a boss above its adds, then go by name. place(row): the "where" text of a row that has an
+-- instance.
+function UIRules.Sort(rows, column, ascending, place)
+    local function Value(row)
+        local v
+        if column == "boss" then
+            v = row.boss and KIND_ORDER.boss or row.add and KIND_ORDER.add or row.likely and KIND_ORDER.maybe or "3"
+        elseif column == "creature" then
+            v = row.creature
+        elseif column == "where" then
+            v = row.instance and place and place(row) or UIRules.FightOf(row)
+        elseif column == "state" then
+            v = row.added and "in list" or nil
+        else
+            v = row.name
+        end
+        return v and v ~= "" and v:lower() or nil
+    end
+    local at = {}
+    for i, row in ipairs(rows) do at[row] = { value = Value(row), index = i } end
+    table.sort(rows, function(a, b)
+        local av, bv = at[a].value, at[b].value
+        if (av == nil) ~= (bv == nil) then return av ~= nil end
+        if av ~= bv then
+            if ascending == false then return av > bv end
+            return av < bv
+        end
+        if a.boss ~= b.boss then return a.boss == true end
+        local an, bn = a.name:lower(), b.name:lower()
+        if an ~= bn then return an < bn end
+        return at[a].index < at[b].index
+    end)
+    return rows
+end
+
+-- rows: Search's. The one Enter adds: the only match, or the one named exactly text.
+function UIRules.Pick(rows, text)
+    if #rows == 1 then return rows[1] end
+    local want = Util.Trim(tostring(text or "")):lower()
+    for _, row in ipairs(rows) do
+        if row.name:lower() == want then return row end
+    end
+    return nil
 end
 
 -- mob: one of Search's rows. A rule by name and npc id, last in the order. Returns the
@@ -204,11 +394,24 @@ local function Ordered(set)
 end
 
 -- keys: { [key] = true }. Moves every chosen rule one place, keeping their order among
--- themselves, then renumbers 10, 20, 30 ... Returns whether anything moved.
-function UIRules.Move(set, keys, dir)
+-- themselves, then renumbers 10, 20, 30 ... within: the keys of one section, to move past the
+-- next rule of that fight, not past one of another fight; nil for the whole list. Returns
+-- whether anything moved.
+function UIRules.Move(set, keys, dir, within)
     local _, ranked = Rules.Ranked(set)
-    local list = {}
-    for i, entry in ipairs(ranked) do list[i] = entry.key end
+    local inside
+    if within then
+        inside = {}
+        for _, key in ipairs(within) do inside[key] = true end
+    end
+    local whole, list, places = {}, {}, {}
+    for i, entry in ipairs(ranked) do
+        whole[i] = entry.key
+        if not inside or inside[entry.key] then
+            list[#list + 1] = entry.key
+            places[#places + 1] = i
+        end
+    end
     local moved = false
     local from, to, step = 1, #list, 1
     if dir > 0 then from, to, step = #list, 1, -1 end
@@ -220,12 +423,13 @@ function UIRules.Move(set, keys, dir)
         end
     end
     local rules = {}
-    for i, key in ipairs(list) do rules[i] = set[key] end
+    for i, key in ipairs(list) do whole[places[i]] = key end
+    for i, key in ipairs(whole) do rules[i] = set[key] end
     Rules.Renumber(rules)
     return moved
 end
 
--- field: "intent", "fallback" (false or "none" clears it) or "maxCount" (nil clears it).
+-- field: "intent" (a job, which ends a mark of its own), "icon" (that mark), "fallback" (false or "none" clears it) or "maxCount" (nil clears it).
 -- A rule the change would make invalid is left as it was. Returns changed, refused.
 function UIRules.Apply(set, keys, field, value)
     local changed, refused = 0, 0
@@ -238,9 +442,12 @@ function UIRules.Apply(set, keys, field, value)
             else
                 fields[field] = value
             end
+            if field == "intent" then fields.icon = nil end
+            if field == "icon" and value and fields.intent == "IGNORE" then fields.intent = "KILL" end
             local fresh = Rules.New(fields)
             if fresh then
                 rule.intent, rule.fallback, rule.maxCount = fresh.intent, fresh.fallback, fresh.maxCount
+                rule.icon = fresh.icon
                 changed = changed + 1
             else
                 refused = refused + 1
@@ -271,7 +478,7 @@ function UIRules.Paste(set, rules)
     for _, rule in ipairs(rules or {}) do
         local _, key = Rules.Match(set, rule)
         if key then
-            set[key].intent = rule.intent
+            set[key].intent, set[key].icon = rule.intent, rule.icon
             updated = updated + 1
         else
             key = Rules.Key(rule)
@@ -292,7 +499,7 @@ function UIRules.Paste(set, rules)
 end
 
 -- byKey: db.rules. loaded: Rules.FromJSON's answer. A rule for a mob already listed takes
--- the file's job, priority, fallback and max count; new ones are added; nothing is deleted.
+-- the file's job, mark, priority, fallback and max count; new ones are added; nothing is deleted.
 -- Returns instances, added, updated.
 function UIRules.Import(byKey, loaded)
     local instances, added, updated = 0, 0, 0
@@ -306,6 +513,7 @@ function UIRules.Import(byKey, loaded)
             if have then
                 local mine = set[have]
                 mine.intent, mine.rank, mine.fallback, mine.maxCount = rule.intent, rule.rank, rule.fallback, rule.maxCount
+                mine.icon = rule.icon
                 updated = updated + 1
             else
                 rule.from = "me"
@@ -358,13 +566,25 @@ function UIRules.Note(view)
         return n .. " " .. Util.Plural(n, "rule") .. " for an instance that is not open yet. "
             .. "They move to it the first time you go in.", "textDim"
     end
-    local total, theirs, unmarked = #(view.items or {}), 0, 0
+    -- Headings are not rules, and a rule under two fights is still one.
+    local total, theirs, unmarked, seen, bare = 0, 0, 0, {}, {}
     for _, item in ipairs(view.items or {}) do
-        if not item.mine then theirs = theirs + 1 end
-        if item.why then unmarked = unmarked + 1 end
+        if not item.header then
+            local key = item.key or item
+            if not seen[key] then
+                seen[key] = true
+                total = total + 1
+                if not item.mine then theirs = theirs + 1 end
+            end
+            if item.why and not bare[key] then
+                bare[key] = true
+                unmarked = unmarked + 1
+            end
+        end
     end
     if total == 0 then
-        return "No rules for " .. tostring(view.label) .. " yet: add a mob above or paste a list.", "textDim"
+        if view.hidden then return "None of these rules are in this view. Pick By fight to see them all.", "textDim" end
+        return "No rules for " .. tostring(view.label) .. " yet: add a mob above, or press Find.", "textDim"
     end
     local text = total .. " " .. Util.Plural(total, "rule") .. ", top first"
     if theirs > 0 then text = text .. "; " .. theirs .. " from the group in amber (yours win)" end
@@ -381,9 +601,12 @@ end
 
 local page
 local controls = {}
-local chosen = {}        -- { [key] = true }: session state, cleared when the instance changes
+local foundRows = {}     -- what Find shows, without its headings
+local chosen = {}        -- { [key] = section id, or true in one list }: session state, cleared when the instance changes
 local shownKey
 local mode = "list"      -- "list" | "paste" | "share" | "load" | "find"
+local autoFind = false   -- Find was opened by typing, so it closes with the text
+local SetMode            -- set below; adding a mob closes a Find that typing opened
 
 local function Saved()
     local cdb = ns.cdb
@@ -394,7 +617,11 @@ end
 
 local function Picked()
     local v = Saved().rulesKey
-    return type(v) == "string" and v ~= "" and v or HERE
+    if type(v) ~= "string" or v == "" then return HERE end
+    -- A dungeon picked before the list was raids only.
+    local id = ns.Instances.IdFromKey(v)
+    if id and not ns.Instances.IsRaid(id) then return HERE end
+    return v
 end
 
 local function Key()
@@ -473,6 +700,7 @@ local function FallbackChoices()
 end
 
 local function JobText(rule)
+    if rule.icon then return "Mark only" end
     local def = CC.INTENTS[rule.intent]
     return def and def.label or tostring(rule.intent)
 end
@@ -504,6 +732,23 @@ local function EditChosen(fn)
     Changed(key)
 end
 
+-- Up and Down: inside its own fight for a rule chosen under a heading.
+local function MoveChosen(dir)
+    EditChosen(function(set, keys)
+        local bySection = {}
+        for key in pairs(keys) do
+            local id = chosen[key]
+            bySection[id] = bySection[id] or {}
+            bySection[id][key] = true
+        end
+        for _, item in ipairs(controls.list:GetItems()) do
+            local some = item.header and bySection[item.section.id]
+            if some then UIRules.Move(set, some, dir, item.keys) end
+        end
+        if bySection[true] then UIRules.Move(set, bySection[true], dir) end
+    end)
+end
+
 local function AddTyped()
     local key = Key()
     if Rules.IsLegacy(key) then
@@ -520,6 +765,7 @@ local function AddTyped()
     controls.addBox:SetText("")
     Say("added " .. rkey:sub(rkey:find(":") + 1) .. " to " .. Label(key) .. ", last in the order.")
     Changed(key)
+    if autoFind then SetMode("list") end
 end
 
 -- The target's name and npc id, each only when the client lets us read it.
@@ -585,11 +831,12 @@ end
 --------------------------------------------------------------------------------
 
 local SHARE_HINT = "Your rules for every instance, as a file. Ctrl+C copies the selection."
-local PASTE_HINT = "One mob per line, best first; \"= sheep\" sets a job; -- starts a comment."
+local PASTE_HINT = "One mob per line, best first; \"= sheep\" sets a job, \"= moon\" a mark; -- starts a comment."
 local LOAD_HINT = "Paste a shared file, then Load. Matches are updated, nothing is deleted."
 
-local function SetMode(m)
+function SetMode(m)
     mode = m
+    autoFind = false
     local text = m == "paste" or m == "share" or m == "load"
     local go = m == "paste" or m == "load"
     controls.list:SetShown(m == "list")
@@ -598,6 +845,9 @@ local function SetMode(m)
     controls.found:SetShown(m == "find")
     controls.textBar:SetShown(m ~= "list")
     controls.go:SetShown(go)
+    controls.allTrash:SetShown(m == "find" and ns.Mobs.Sections(ns.Instances.IdFromKey(Key())) ~= nil)
+    controls.hint:SetPoint("RIGHT", m == "find" and controls.allTrash or controls.textBar, m == "find" and "LEFT" or "RIGHT",
+        m == "find" and -8 or 0, 0)
     controls.back:ClearAllPoints()
     if go then
         controls.back:SetPoint("LEFT", controls.go, "RIGHT", 6, 0)
@@ -643,8 +893,48 @@ local function AddFound(row)
         if next(ns.db.rules[key]) == nil then ns.db.rules[key] = nil end
         return
     end
-    Say("added " .. row.name .. " to " .. Label(key) .. ", last in the order.")
+    -- One creature type only: copies of two types may well include one the job works on.
+    local ok, reason = CC.CanApply(controls.addJob:GetValue() or "KILL", row.creature)
+    Say("added " .. row.name .. " to " .. Label(key) .. ", last in the order."
+        .. (ok and "" or " Note: " .. reason .. "."))
     Changed(key)
+    -- The box reports only typing, so emptying it here does not close Find by itself.
+    if autoFind then
+        controls.addBox:SetText("")
+        SetMode("list")
+    end
+end
+
+-- rows: Find's, several at once. what: "Trash before Bandalar", for the chat line.
+local function AddFoundMany(rows, what)
+    local key, job = Key(), controls.addJob:GetValue() or "KILL"
+    local wrong = 0
+    for _, row in ipairs(rows) do
+        if not row.header and not row.added and not CC.CanApply(job, row.creature) then wrong = wrong + 1 end
+    end
+    local added = UIRules.AddMany(Mine(key, true), rows, job)
+    if added == 0 then
+        Say("nothing to add: " .. what .. " is in this list already.")
+    else
+        Say(string.format("%s: %d %s added to %s as %s.%s", what, added, Util.Plural(added, "mob"), Label(key),
+            CC.INTENTS[job].label, wrong > 0 and (" Note: " .. wrong .. " cannot take that job.") or ""))
+    end
+    Changed(key)
+end
+
+local function AddAllTrash()
+    local key = Key()
+    local sections = ns.Mobs.Sections(ns.Instances.IdFromKey(key))
+    if not sections then return end
+    local trash = {}
+    for _, section in ipairs(sections) do
+        if section.kind == "trash" then trash[#trash + 1] = section end
+    end
+    local rows = {}
+    for _, row in ipairs(UIRules.FoundGroups(UIRules.Search(UIRules.KnownMobs(key), "", (Shown(key))), trash)) do
+        if not row.header and not row.likely then rows[#rows + 1] = row end
+    end
+    AddFoundMany(rows, "all trash")
 end
 
 -- The Find list and its line, for the picked key and what the add box holds.
@@ -652,15 +942,62 @@ local function RefreshFound(key)
     local merged = Shown(key)
     local known = UIRules.KnownMobs(key)
     local rows = UIRules.Search(known, controls.addBox:GetText(), merged)
-    controls.found:SetItems(rows)
+    local sort = Saved().foundSort
+    if type(sort) == "table" and type(sort.key) == "string" then
+        UIRules.Sort(rows, sort.key, sort.up ~= false, function(row) return Label("i:" .. row.instance) end)
+        controls.found:SetSortMark(sort.key, sort.up ~= false)
+    else
+        controls.found:SetSortMark(nil)
+    end
+    foundRows = rows
+    local sections = type(sort) ~= "table" and ns.Mobs.Sections(ns.Instances.IdFromKey(key))
+    controls.found:SetItems(sections and UIRules.FoundGroups(rows, sections) or rows)
     local where = (type(key) == "string" and key:match("^i:%d+$")) and Label(key) or "every instance"
     if #known == 0 then
         controls.hint:SetText("No mobs known for " .. where .. " yet. Type the name and press Add.")
     else
         local maybe = 0
         for _, mob in ipairs(known) do if mob.likely then maybe = maybe + 1 end end
-        controls.hint:SetText(string.format("%d of %d mobs in %s%s. Click one to add it.",
-            #rows, #known, where, maybe > 0 and string.format(" (%d maybe)", maybe) or ""))
+        controls.hint:SetText(string.format("%d of %d mobs in %s%s. Click one%s to add it.",
+            #rows, #known, where, maybe > 0 and string.format(" (%d maybe)", maybe) or "",
+            sections and ", or a heading," or ""))
+    end
+end
+
+-- A click on one of Find's headers: A to Z, then Z to A, then back to bosses first.
+local function SortFound(column)
+    local sort = Saved().foundSort
+    if type(sort) ~= "table" or sort.key ~= column then
+        Saved().foundSort = { key = column, up = true }
+    elseif sort.up ~= false then
+        sort.up = false
+    else
+        Saved().foundSort = nil
+    end
+    controls.found:ScrollTo(0)
+    RefreshFound(Key())
+end
+
+-- The add box changed. In the list, two letters that match a known mob open Find by itself;
+-- Find opened that way closes when the box is emptied or nothing matches, so a name nobody
+-- knows is still typed and added as before.
+local function AutoFind(text)
+    if mode ~= "list" and mode ~= "find" then return end
+    if mode == "find" and not autoFind then
+        RefreshFound(Key())
+        return
+    end
+    local key = Key()
+    local typed = Util.Trim(text or "")
+    local open = #typed >= 2 and not typed:match("^%d+$") and not Rules.IsLegacy(key)
+        and #UIRules.Search(UIRules.KnownMobs(key), typed) > 0
+    if open and mode == "list" then
+        SetMode("find")
+        autoFind = true
+    elseif not open and mode == "find" then
+        SetMode("list")
+    elseif open then
+        RefreshFound(key)
     end
 end
 
@@ -733,7 +1070,7 @@ local function BuildTop(width)
     })
     controls.picker:SetPoint("LEFT", label, "RIGHT", 8, 0)
     Tip(controls.picker, "Rules for", "Where I am follows you from instance to instance.",
-        "Pick an instance to plan it from anywhere. Kept between sessions.")
+        "Pick a raid to plan it from anywhere. Kept between sessions.")
 
     controls.legacy = Button("Move here", 90, function()
         local from, to = Key(), (ns.UI.Here())
@@ -762,28 +1099,30 @@ local function BuildTop(width)
     -- Add row
     controls.addBox = W.EditBox(page, 220, 22, {
         maxBytes = Rules.MAX_NAME,
-        placeholder = "mob name, or npc id",
+        placeholder = "search a mob or boss, or npc id",
         onEnter = function(_, box)
             if mode == "find" then
                 -- The box is a filter here, never a name: Enter adds only a single match.
-                local rows = controls.found:GetItems()
-                if #rows == 1 then
-                    AddFound(rows[1])
+                local rows = foundRows
+                local pick = UIRules.Pick(rows, box:GetText())
+                if pick then
+                    AddFound(pick)
                 else
                     Say(#rows == 0 and "no known mob matches; Close find, then Add to type a new name."
-                        or "more than one mob matches; click the one you want.")
+                        or "more than one mob matches; click the one you want, or press Add to use the name as typed.")
                 end
                 return
             end
             AddTyped()
             box:ClearFocus()
         end,
-        onChange = function()
-            if mode == "find" then RefreshFound(Key()) end
+        onChange = function(text)
+            AutoFind(text)
         end,
     })
     controls.addBox:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -ROW2)
-    Tip(controls.addBox, "Add a mob", "The name exactly as the game shows it, or its npc id.",
+    Tip(controls.addBox, "Add a mob", "Type part of a mob's or a boss fight's name and the known mobs that match show below.",
+        "A mob nobody has listed: its name exactly as the game shows it, or its npc id, then Add.",
         "Quotes, semicolons, brackets and | are refused: a macro could not hold them.")
     controls.addJob = W.Choice(page, 110, 22, { choices = {}, value = "KILL" })
     controls.addJob:SetPoint("LEFT", controls.addBox, "RIGHT", 6, 0)
@@ -796,9 +1135,23 @@ local function BuildTop(width)
     target:SetPoint("LEFT", add, "RIGHT", 6, 0)
     controls.findButton = Button("Find", 80, function() SetMode(mode == "find" and "list" or "find") end,
         "Find a mob", "Lists the mobs known for this instance, bosses first, spelled as the game spells them.",
-        "Type part of a name in the box to narrow the list; click a mob to add it with the job beside the box.",
+        "Type part of a mob's or a boss fight's name in the box to narrow the list; click a mob to add it with the job beside the box.",
         "Outside an instance it searches every instance.")
     controls.findButton:SetPoint("LEFT", target, "RIGHT", 6, 0)
+
+    controls.view = W.Choice(page, 86, 22, {
+        choices = UIRules.VIEWS,
+        onChange = function(value)
+            Saved().rulesView = value
+            chosen = {}
+            controls.list:ScrollTo(0)
+            UIRules.Refresh()
+        end,
+    })
+    controls.view:SetPoint("LEFT", controls.findButton, "RIGHT", 4, 0)
+    Tip(controls.view, "Show", "By fight: each boss and the trash before it, in the order the raid meets them.",
+        "Kill order: one list, top first. Bosses or Trash: only those.",
+        "Marks start again for every fight, so an icon in one never uses up another's.")
 
     -- Selection toolbar
     controls.chosen = W.Label(page, "", { color = "textDim" })
@@ -806,7 +1159,9 @@ local function BuildTop(width)
     controls.chosen:SetWidth(70)
     controls.chosen:SetWordWrap(false)
     local all = Button("All", 36, function()
-        for _, item in ipairs(controls.list:GetItems()) do chosen[item.key] = true end
+        for _, item in ipairs(controls.list:GetItems()) do
+            if not item.header and not chosen[item.key] then chosen[item.key] = item.section and item.section.id or true end
+        end
         UIRules.Refresh()
     end, "All", "Chooses every rule in the list.")
     all:SetPoint("TOPLEFT", page, "TOPLEFT", 72, -ROW3)
@@ -868,13 +1223,9 @@ local function BuildTop(width)
     Tip(controls.bulkMax, "Max count", "How many copies of a chosen mob get an icon at once.",
         "Type a number and press Enter; empty and Enter clears the limit.")
 
-    local up = Button("Up", 36, function()
-        EditChosen(function(set, keys) UIRules.Move(set, keys, -1) end)
-    end, "Up", "Moves the chosen rules one place higher in the kill order.")
+    local up = Button("Up", 36, function() MoveChosen(-1) end, "Up", "Moves the chosen rules one place higher in the kill order.")
     up:SetPoint("LEFT", controls.bulkMax, "RIGHT", 8, 0)
-    local down = Button("Down", 46, function()
-        EditChosen(function(set, keys) UIRules.Move(set, keys, 1) end)
-    end, "Down", "Moves the chosen rules one place lower.")
+    local down = Button("Down", 46, function() MoveChosen(1) end, "Down", "Moves the chosen rules one place lower.")
     down:SetPoint("LEFT", up, "RIGHT", 4, 0)
     local delete = W.Button(page, "Delete", 56, 22, {
         kind = "danger",
@@ -916,8 +1267,12 @@ local function BuildTop(width)
     controls.back = back
     controls.hint = W.Label(controls.textBar, "", { color = "textDim" })
     controls.hint:SetPoint("LEFT", back, "RIGHT", 10, 0)
-    controls.hint:SetPoint("RIGHT", controls.textBar, "RIGHT", 0, 0)
     controls.hint:SetWordWrap(false)
+    controls.allTrash = W.Button(controls.textBar, "Add all trash", 100, 20, { kind = "accent", onClick = AddAllTrash })
+    controls.allTrash:SetPoint("RIGHT", controls.textBar, "RIGHT", 0, 0)
+    controls.hint:SetPoint("RIGHT", controls.allTrash, "LEFT", -8, 0)
+    Tip(controls.allTrash, "Add all trash", "Adds every known trash mob of this raid with the job beside the box, sorted by the boss it comes before.",
+        "To take it out again: show Trash, All, Delete.")
     controls.textBar:Hide()
 end
 
@@ -926,48 +1281,96 @@ local function BuildList(width, height)
     list = W.List(page, width, height, {
         columns = {
             { key = "pick", label = "", width = 18, text = function(item)
+                if item.header then return "" end
                 return chosen[item.key] and "+" or "", "accent"
             end },
             { key = "pos", label = "#", width = 28, justify = "RIGHT", tip = "Place in the kill order, 1 first",
-                text = function(item) return tostring(item.pos) end },
+                text = function(item) return item.header and "" or tostring(item.pos) end },
             { key = "mob", label = "Mob", tip = "As the game shows it; an npc id alone cannot be targeted by name",
                 text = function(item)
+                    if item.header then return item.section.name, "accent" end
                     if item.rule.name then return item.rule.name, item.mine and "text" or "warn" end
                     return "npc " .. tostring(item.rule.npcID) .. " (no name yet)", "textDim"
                 end },
-            { key = "mark", label = "Mark", width = 52, tip = "The icon Mark pack gives it with this group",
+            { key = "mark", label = "Mark", width = 52, tip = "The icon Mark pack gives it with this group. A number after it is the press it is on, when a fight takes more than one.",
                 text = function(item)
-                    if item.icon then return ns.UIAssignments.IconText(item.icon) end
+                    if item.header then return "" end
+                    if item.icon then
+                        return ns.UIAssignments.IconText(item.icon) .. ((item.presses or 1) > 1 and (" " .. item.press) or "")
+                    end
                     return item.why and "no mark" or "", "warn"
                 end },
-            { key = "job", label = "Job", width = 84, text = function(item) return JobText(item.rule) end },
+            { key = "job", label = "Job", width = 84, text = function(item)
+                if item.header then return item.count .. " " .. Util.Plural(item.count, "rule"), "textDim" end
+                return JobText(item.rule)
+            end },
             { key = "fallback", label = "Else", width = 70, tip = "The job taken when no seat of its own is free",
                 text = function(item)
-                    local def = item.rule.fallback and CC.INTENTS[item.rule.fallback]
+                    if item.header then return "" end
+                    local def = not item.rule.icon and item.rule.fallback and CC.INTENTS[item.rule.fallback]
                     return def and def.label or "", "textDim"
                 end },
             { key = "max", label = "Max", width = 36, justify = "RIGHT", tip = "Copies marked at once",
-                text = function(item) return item.rule.maxCount and tostring(item.rule.maxCount) or "", "textDim" end },
+                text = function(item) return not item.header and item.rule.maxCount and tostring(item.rule.maxCount) or "", "textDim" end },
             { key = "from", label = "From", width = 110, text = function(item)
+                if item.header then return item.current and "on Mark pack" or "", "good" end
                 if item.mine then return "you", "textDim" end
                 return tostring(item.from), "warn"
             end },
         },
-        selected = function(item) return chosen[item.key] == true end,
+        selected = function(item) return not item.header and chosen[item.key] ~= nil end,
         onClick = function(item, mouseButton, row)
+            if item.header then
+                local function Choose()
+                    local all = true
+                    for _, key in ipairs(item.keys) do all = all and chosen[key] ~= nil end
+                    for _, key in ipairs(item.keys) do chosen[key] = not all and item.section.id or nil end
+                    UIRules.Refresh()
+                end
+                if mouseButton ~= "RightButton" then
+                    Choose()
+                    return
+                end
+                W.Menu(row, {
+                    { title = item.section.name },
+                    { text = "Put its marks on Mark pack", disabled = item.presses == 0 and "None of its rules gives a mark" or nil,
+                        onClick = function()
+                        ns.MarkButtons.SetStop(Key(), item.section.id .. ":1")
+                        if Key() == (ns.UI.Here()) then
+                            ns.MarkButtons.SayStop()
+                        else
+                            Say("Mark pack starts on " .. item.section.name .. " when you are in " .. Label(Key()) .. ".")
+                        end
+                        UIRules.Refresh()
+                    end },
+                    { text = "Choose all its rules", onClick = Choose },
+                })
+                return
+            end
             if mouseButton == "RightButton" then
                 if not item.mine then
                     Say("that rule is " .. tostring(item.from) .. "'s. Keep a copy makes it yours to edit.")
                     return
                 end
-                chosen = { [item.key] = true }
+                chosen = { [item.key] = item.section and item.section.id or true }
                 local menu = { { title = item.rule.name or ("npc " .. tostring(item.rule.npcID)) } }
                 for _, choice in ipairs(JobChoices(Key())) do
                     menu[#menu + 1] = {
                         text = choice[2],
-                        radio = function() return item.rule.intent == choice[1] end,
+                        radio = function() return not item.rule.icon and item.rule.intent == choice[1] end,
                         onClick = function()
                             EditChosen(function(set, keys) UIRules.Apply(set, keys, "intent", choice[1]) end)
+                        end,
+                    }
+                end
+                menu[#menu + 1] = { divider = true }
+                menu[#menu + 1] = { title = "Always this mark, no job" }
+                for icon = 8, 1, -1 do
+                    menu[#menu + 1] = {
+                        text = ns.UIAssignments.IconText(icon) .. " " .. Seats.ICON_NAMES[icon],
+                        radio = function() return item.rule.icon == icon end,
+                        onClick = function()
+                            EditChosen(function(set, keys) UIRules.Apply(set, keys, "icon", icon) end)
                         end,
                     }
                 end
@@ -975,19 +1378,37 @@ local function BuildList(width, height)
                 UIRules.Refresh()
                 return
             end
-            chosen[item.key] = (not chosen[item.key]) or nil
+            if chosen[item.key] then
+                chosen[item.key] = nil
+            else
+                chosen[item.key] = item.section and item.section.id or true
+            end
             UIRules.Refresh()
         end,
         tooltip = function(tip, item)
+            if item.header then
+                tip:AddLine(item.section.name)
+                tip:AddLine(item.current and "Mark pack marks these now." or "Mark pack marks one of these headings at a time.", 1, 1, 1)
+                tip:AddLine("It moves on when a boss dies, or with Next fight on the marking bar.", 1, 1, 1)
+                tip:AddLine("Click to choose all its rules, right-click to put its marks on Mark pack.", 0.7, 0.7, 0.7)
+                return
+            end
             local rule = item.rule
             tip:AddLine(rule.name or ("npc " .. tostring(rule.npcID)))
-            tip:AddLine("Job: " .. JobText(rule) .. (rule.fallback and (", else " .. CC.INTENTS[rule.fallback].label) or ""),
-                1, 1, 1)
+            if rule.icon then
+                tip:AddLine("Always marked " .. Seats.ICON_NAMES[rule.icon] .. ", whatever the seats say", 1, 1, 1)
+            else
+                tip:AddLine("Job: " .. JobText(rule) .. (rule.fallback and (", else " .. CC.INTENTS[rule.fallback].label) or ""),
+                    1, 1, 1)
+            end
             if item.why then tip:AddLine("No mark: " .. item.why .. ".", 1, 0.67, 0, true) end
+            if item.icon and (item.presses or 1) > 1 then
+                tip:AddLine("Marked on press " .. item.press .. " of " .. item.presses .. ": one press holds about five mobs", 1, 1, 1)
+            end
             if rule.npcID then tip:AddLine("npc id " .. rule.npcID, 1, 1, 1) end
             if rule.maxCount then tip:AddLine("At most " .. rule.maxCount .. " marked at once", 1, 1, 1) end
             tip:AddLine(item.mine and "Yours." or ("From " .. tostring(item.from) .. "; yours win."), 0.7, 0.7, 0.7)
-            tip:AddLine("Click to choose, right-click for its job.", 0.7, 0.7, 0.7)
+            tip:AddLine("Click to choose, right-click for its job or a mark of its own.", 0.7, 0.7, 0.7)
         end,
         empty = "No rules here yet",
     })
@@ -1001,26 +1422,48 @@ local function BuildList(width, height)
     -- Find: the known mobs, in the list's rectangle.
     controls.found = W.List(page, width, height, {
         columns = {
-            { key = "mob", label = "Mob", tip = "As the game spells it",
-                text = function(row) return row.name, row.added and "textDim" or "text" end },
-            { key = "boss", label = "Kind", width = 48, tip = "Boss, or maybe: probably here but not yet seen here",
+            { key = "mob", label = "Mob", tip = "As the game spells it. Click to sort.",
+                text = function(row)
+                    if row.header then return row.name, "accent" end
+                    return row.name, row.added and "textDim" or "text"
+                end },
+            { key = "boss", label = "Kind", width = 48,
+                tip = "Boss, add (only in a boss fight), or maybe: probably here but not yet seen here. Click to sort.",
                 text = function(row)
                     if row.boss then return "boss", "text" end
+                    if row.add then return "add", "text" end
                     if row.likely then return "maybe", "textDim" end
                     return "", "text"
                 end },
-            { key = "where", label = "Where", width = 170, tip = "Shown when searching every instance",
+            { key = "creature", label = "Type", width = 76, tip = "Creature type, for sheep, banish and the like. Click to sort.",
+                text = function(row) return row.creature or "", "textDim" end },
+            { key = "where", label = "Fight or place", width = 170,
+                tip = "The boss fight it is in; when searching every instance, the instance. Click to sort: each boss with its adds.",
                 text = function(row)
-                    if not row.instance then return "" end
-                    return Label("i:" .. row.instance), "textDim"
+                    if row.header then
+                        return row.left > 0 and ("click to add " .. row.left) or "all in list", row.left > 0 and "text" or "textDim"
+                    end
+                    if row.instance then return Label("i:" .. row.instance), "textDim" end
+                    return UIRules.FightOf(row) or "", "textDim"
                 end },
             { key = "state", label = "", width = 60,
                 text = function(row) return row.added and "in list" or "", "textDim" end },
         },
-        onClick = function(row) AddFound(row) end,
+        onHeader = SortFound,
+        onClick = function(row)
+            if row.header then AddFoundMany(row.rows, row.name) else AddFound(row) end
+        end,
         tooltip = function(tip, row)
+            if row.header then
+                tip:AddLine(row.name)
+                tip:AddLine(row.left > 0 and ("Click to add the " .. row.left .. " not in the list yet, with the job beside the box.")
+                    or "Every one of these is in the list.", 1, 1, 1)
+                return
+            end
             tip:AddLine(row.name)
             if row.boss then tip:AddLine("Boss", 1, 1, 1) end
+            if row.creature then tip:AddLine(row.creature, 1, 1, 1) end
+            if row.fight then tip:AddLine("Fight: " .. row.fight, 1, 1, 1) end
             if row.likely then
                 tip:AddLine("Maybe here: not yet seen in this instance. Its npc id sits next to", 0.7, 0.7, 0.7)
                 tip:AddLine("mobs that were, so it probably is.", 0.7, 0.7, 0.7)
@@ -1042,6 +1485,12 @@ function UIRules.Refresh()
     if key ~= shownKey then
         chosen = {}
         shownKey = key
+        -- Another instance's rules are what was asked for, not a search left from the last.
+        if autoFind then
+            controls.addBox:SetText("")
+            SetMode("list")   -- refreshes, with the key now settled
+            return
+        end
     end
     local names = ns.Instances and ns.Instances.list
     controls.picker.icChoices = UIRules.KeyChoices(ns.db, names)
@@ -1057,15 +1506,24 @@ function UIRules.Refresh()
     controls.bulkFallback:SetLabel("Set else")
 
     local merged, sources = Shown(key)
-    local marks = not legacy and ns.MarkButtons.MarksFor(key, merged) or nil
-    local items = UIRules.Items(merged, Mine(key, false), sources, marks)
+    local groups = not legacy and ns.MarkButtons.GroupsFor(key, merged) or {}
+    local stop = ns.MarkButtons.StopIdFor(key, groups)
+    local items = UIRules.Items(merged, Mine(key, false), sources)
+    local view = Saved().rulesView or "fight"
+    local sections = ns.Mobs.Sections(ns.Instances.IdFromKey(key))
+    controls.view:SetShown(sections ~= nil and mode ~= "find")
+    controls.view:SetValue(view)
+    controls.allTrash:SetShown(mode == "find" and sections ~= nil)
+    local all = #items
+    items = UIRules.Grouped(items, groups, view, stop and stop:match("^(.-):"))
     for k in pairs(chosen) do
         if merged[k] == nil then chosen[k] = nil end
     end
     local n = Count(chosen)
     controls.chosen:SetText(n > 0 and (n .. " chosen") or "Choose:")
     controls.list:SetItems(items)
-    local note, noteRole = UIRules.Note({ key = key, label = Label(key), items = items, selected = n, legacy = legacy })
+    local note, noteRole = UIRules.Note({ key = key, label = Label(key), items = items, selected = n, legacy = legacy,
+        hidden = all > 0 })
     controls.note:SetText(note)
     controls.note:SetRole(noteRole or "textDim")
     if mode == "find" then RefreshFound(key) end
@@ -1103,6 +1561,8 @@ UIRules.Fit = Fit
 
 ns.OnReady("ui_rules", function()
     if IC_HEADLESS then return end
+    -- "on Mark pack" follows the bar, the keys and the move after a kill.
+    ns.MarkButtons.OnUpdate("ui_rules", function() if page and page:IsVisible() then UIRules.Refresh() end end)
     ns.UI.AddTab("rules", "Rules", UIRules.Build, {
         refresh = UIRules.Refresh,
         spot = function(name) return controls[name] end,

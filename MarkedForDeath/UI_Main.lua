@@ -75,7 +75,8 @@ UI.FOOT_H = 20         -- px, the footer line under the pages
 UI.TAB_W = 104         -- px, a tab before the strip shrinks them
 
 -- Known tabs, in the order they sit. Anything else follows them in the order added.
-UI.ORDER = { assign = 1, roles = 2, rules = 3, roster = 4, check = 5, loot = 6, deaths = 7, settings = 8 }
+UI.ORDER = { assign = 1, roles = 2, rules = 3, roster = 4, healers = 5, check = 6, loot = 7, deaths = 8,
+    settings = 9 }
 
 --------------------------------------------------------------------------------
 -- Pure

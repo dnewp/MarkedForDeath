@@ -1179,6 +1179,8 @@ T.Case("Console.Dispatcher: a known word runs its command, anything else prints 
     T.True(said[2]:find("/kit|r", 1, true), "the bare command shown without a trailing space")
     T.True(said[3]:find("/kit new [title]", 1, true), "and a sub-command with its arguments")
     T.Eq(#Console.HelpLines("/kit", nil), 0, "no rows, no lines")
+    T.True(Console.HelpLines("/kit", { { "bar [show|hide|reset]", "a|b" } })[1]:find("bar [show||hide||reset]|r  a||b", 1, true)
+        ~= nil, "a | is doubled, so chat does not read |h and |r as codes")
 end)
 
 --------------------------------------------------------------------------------
@@ -2215,7 +2217,7 @@ end)
 
 T.Case("Kit.Claim: an older copy after a newer one skips quietly", function()
     local Kit, stub = ns.Kit, FreshStub()
-    Kit.Claim(stub, "0.17.0", "ICKit")
+    Kit.Claim(stub, "0.18.0", "ICKit")
     local verdict, claim = Kit.Claim(stub, "0.16.0", "MarkedForDeath")
     T.Eq(verdict, "skip", "older steps aside")
     T.Eq(Kit.NewerLine(claim), nil, "and nothing is said: the newer one is running")

@@ -19,7 +19,7 @@ local Announce = ns.Announce
 
 Announce.MAX_BYTES = 255    -- the longest line the client sends
 Announce.MAX_LINES = 3      -- lines one press may post; past this the rest are cut
-Announce.SEPARATOR = " | "
+Announce.SEPARATOR = " / "    -- not |: chat reads it as the start of a code and refuses the line
 
 local ICON_NAMES = { "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull" }
 
@@ -70,7 +70,8 @@ end
 --[[
 lines: what to say. state = {
     prepull     settings.announce.prepull (false refuses a pre-pull announce)
-    kind        "prepull" (the default) or "callout"
+    kind        "prepull" (the default), "callout", or "healers", which anyone may post: it is
+                one player's press, not something every client would say
     isLead      this client is the Raid Lead
     chatLocked  chat is locked here
     group       "solo", "party" or "raid"
@@ -81,10 +82,11 @@ function Announce.Decide(lines, state)
     state = state or {}
     local plan = { action = "refuse", lines = lines or {} }
     if #plan.lines == 0 then
-        plan.reason = state.kind == "callout" and "nothing to call out" or "the plan has no seats"
-    elseif state.kind ~= "callout" and state.prepull == false then
+        plan.reason = state.kind == "healers" and "no healers are listed"
+            or state.kind == "callout" and "nothing to call out" or "the plan has no seats"
+    elseif (state.kind or "prepull") == "prepull" and state.prepull == false then
         plan.reason = "announce is off (/mfd announce on)"
-    elseif state.isLead ~= true then
+    elseif state.kind ~= "healers" and state.isLead ~= true then
         plan.reason = "only the Raid Lead announces"
     elseif state.group ~= "party" and state.group ~= "raid" then
         plan.reason = "not in a group"

@@ -12,6 +12,24 @@ Plain words for players: what they can do now and where, one line each.
 ns.WhatsNew = ns.WhatsNew or {}
 
 ns.WhatsNew.NOTES = {
+    { version = "0.9.0", lines = {
+        "Raid cooldowns on screen: who has battle res, Soulstone, Ankh, Innervate and more, and when each is back.",
+        "It opens by itself when you lead or assist a raid. Drag it anywhere. Pick the spells in Settings, or type /mfd cd.",
+        "Raiders with Marked For Death share their real cooldowns, so the more who have it, the better it gets.",
+        "My raid check: a ready check in a raid shows what you are missing, enchants included. Any time: /mfd me.",
+        "Raid check no longer talks about battle and guardian elixirs: a flask, or any two elixirs, is enough.",
+        "The Rules tab now knows the trash, adds and bosses of Hyjal Summit, Barrow Deeps and Onyxia's Lair.",
+        "Start typing a mob or a boss in the add box and the matches show below. Click one to add it.",
+        "Give a mob a mark of its own: right-click its rule and pick Skull, Moon or any other. No job needed.",
+        "Marks start over at Skull for every boss and the trash before it, so a long raid list no longer runs out of icons.",
+        "Mark pack marks one fight at a time and moves on when a boss dies. The arrows on the marking bar change it by hand.",
+        "The Rules tab lists a raid by fight. Find, then Add all trash, loads every trash mob; a heading adds just that part.",
+        "New Healers tab: pick who heals tanks and who heals the raid, then one press posts it. Heals on the marking bar does too.",
+        "Click a column in the mob search to sort it. Fight puts each boss with its adds.",
+        "A boss heading adds its mobs in the order to kill them. Do Hyjal's wings in any order: dead bosses are skipped.",
+        "The instance list on the Rules tab and the bosses on the Deaths tab are raids only. Dungeon rules still work.",
+        "Five raid bosses were listed under names the game does not use. Your rules for them are fixed at login.",
+    } },
     { version = "0.8.1", lines = {
         "Everyone now keeps raid loot history, not only the master looter: Loot tab, History.",
         "Pick the lowest quality it saves with Keep, in that view or in Settings. It starts at rare.",

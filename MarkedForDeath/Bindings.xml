@@ -3,4 +3,5 @@
     <Binding name="CLICK MFDClear:LeftButton" category="ADDONS" description="Clear all icons (not yet proven)"/>
     <Binding name="CLICK MFDRemark:LeftButton" category="ADDONS" description="Re-mark: clear all, then Mark pack (not yet proven)"/>
     <Binding name="CLICK MFDClearTarget:LeftButton" category="ADDONS" description="Clear the target's icon"/>
+    <Binding name="CLICK MFDNextFight:LeftButton" header="MARKEDFORDEATH" category="ADDONS" description="Next fight"/>
 </Bindings>

@@ -237,6 +237,7 @@ T.Case("MarkButtons keys: on, off, one button, a key moved, bad input refused", 
     local on = MB.ParseKeys("on")
     T.Eq(on.keys.pack, "CTRL-1", "on binds the probe's keys")
     T.Eq(MB.KeySet(on.keys)["CTRL-1"], "MFDMarkPack", "as an override set")
+    T.Eq(MB.ParseKeys("on", { next = "CTRL-5" }).keys.next, "CTRL-5", "a Next fight key stays")
     T.Eq(MB.KeySet(on.keys)["CTRL-4"], "MFDClearTarget", "all four")
     T.Eq(MB.ParseKeys("off").keys, nil, "off drops them")
 
@@ -428,4 +429,127 @@ T.Case("UIBar: colour roles, the /mfd bar words and the status line", function()
     T.True(Bar.Status({ built = true, count = 9, dropped = 2, key = "K" }):find("2 did not fit", 1, true) ~= nil, "dropped")
     T.Eq(select(2, Bar.Status({ built = false })), "warn", "not built yet")
     T.Eq(select(2, Bar.Status({ enabled = false, built = true })), "bad", "off is red")
+end)
+
+--------------------------------------------------------------------------------
+-- Marks per fight
+--------------------------------------------------------------------------------
+
+local function Raid(names)
+    local set = {}
+    for i, name in ipairs(names) do
+        local rule = Rules.New({ name = name, intent = "KILL", rank = i * 10, from = "me" })
+        set[Rules.Key(rule)] = rule
+    end
+    return { rules = set, plan = Util.DeepCopy(ns.Schema.DEFAULT_PLAN), words = WORDS }
+end
+
+T.Case("MB.Pages: a list longer than the icons goes on to more presses, each inside the limit", function()
+    local names = {}
+    for i = 1, 20 do names[i] = "Forest Mob Number " .. i end
+    local input = Raid(names)
+    local presses = MB.Pages(input)
+    T.Eq(#presses.steps, 20, "every rule has a mark")
+    T.True(#presses.pages >= 4, "over several presses")
+    for i, page in ipairs(presses.pages) do
+        T.True(#page.pack <= 255, "press " .. i .. " fits a macro")
+        local seen = {}
+        for _, step in ipairs(page.steps) do
+            T.Eq(seen[step.icon], nil, "no icon twice in a press")
+            seen[step.icon] = true
+        end
+    end
+    T.Eq(#MB.Pages({ enabled = false, rules = input.rules }).pages, 0, "off, no press")
+end)
+
+T.Case("MB.Groups: each fight starts again at Skull, and a mob in two fights is in both", function()
+    local sections = ns.Mobs.Sections(2981)
+    local input = Raid({ "Bandalar, Summit Guardian", "Rotting Keeper", "Ancient of Decay", "Blackthorne Ranger", "Somebody New" })
+    local groups = MB.Groups(input, sections)
+    local shown = {}
+    for i, group in ipairs(groups) do shown[i] = group.section.name .. "=" .. group.marks[group.keys[1]].icon end
+    T.Eq(shown[1], "Bandalar=8", "the first boss")
+    T.Eq(shown[2], "Trash before Ancient of Decay=8", "its trash next")
+    T.Eq(shown[3], "Ancient of Decay=8", "then that boss")
+    T.Eq(shown[#shown], "Other mobs=8", "an unknown name is last, never lost")
+    local ranger = 0
+    for _, group in ipairs(groups) do
+        for _, key in ipairs(group.keys) do if input.rules[key].name == "Blackthorne Ranger" then ranger = ranger + 1 end end
+    end
+    T.True(ranger > 1, "trash met before several bosses")
+    T.Eq(#MB.Groups(input, nil), 1, "a dungeon is one list")
+end)
+
+T.Case("MB.Stops: stepping, a stop whose press is gone, and the move after a kill", function()
+    local sections = ns.Mobs.Sections(2981)
+    local stops = MB.Stops(MB.Groups(Raid({ "Bandalar, Summit Guardian", "Rotting Keeper", "Ancient of Decay" }), sections))
+    T.Eq(#stops, 3, "one press each")
+    T.Eq(MB.StopIndex(stops, "b3344:1"), 3, "by id")
+    T.Eq(MB.StopIndex(stops, "b3344:4"), 3, "that press is gone: the same fight")
+    T.Eq(MB.StopIndex(stops, "gone:1"), 1, "a fight nobody knows: the first")
+    T.Eq(MB.StopIndex(stops, "t3339:1", sections), 3, "nothing after it: the last")
+    T.Eq(MB.StopIndex(stops, "t3337:1", sections), 1, "no marks there: the next fight with some")
+    T.Eq(MB.StopIndex({}, "b3344:1"), nil, "nothing to hold")
+    T.Eq(MB.StopAfter(stops, sections, 3337), "t3344:1", "Bandalar down: the trash after")
+    T.Eq(MB.StopAfter(stops, sections, 3344), "b3337:1", "none after it: back to one still standing")
+    T.Eq(MB.StopAfter(stops, sections, 3344, { [3337] = true }), nil, "that one is dead too: nothing left")
+    T.Eq(MB.StopAfter(stops, sections, 3337, { [3344] = true }), nil, "a dead boss's trash is passed over")
+    T.Eq(MB.StopAfter(stops, sections, 1), nil, "an unknown fight moves nothing")
+end)
+
+T.Case("MB.Groups: a Never mark mob that already carries an icon is no step and no error", function()
+    local input = Raid({ "Rotting Keeper", "Steelbark Ancient" })
+    input.rules["n:Rotting Keeper"].intent = "IGNORE"
+    input.held = { ["n:Rotting Keeper"] = 8 }
+    local group = MB.Groups(input, ns.Mobs.Sections(2981))[1]
+    T.Eq(group.marks["n:Rotting Keeper"], nil, "never marked")
+    T.Eq(group.marks["n:Steelbark Ancient"].icon, 8, "Skull goes to the next")
+end)
+
+T.Case("Mobs.Sections: every listed npc is known, and every boss fight has its boss", function()
+    for instanceID, fights in pairs(ns.Mobs.fights) do
+        for _, fight in ipairs(fights) do
+            for _, pack in ipairs(fight.trash) do
+                for _, id in ipairs(pack) do
+                    T.True(ns.Mobs.Name(id, instanceID) ~= nil, instanceID .. " npc " .. id .. " is known")
+                end
+            end
+        end
+        for _, section in ipairs(ns.Mobs.Sections(instanceID)) do
+            if section.kind == "boss" then T.True(#section.npcs > 0, section.name .. " has its boss") end
+        end
+    end
+    for instanceID, fights in pairs(ns.Mobs.fights) do
+        for _, fight in ipairs(fights) do
+            for _, id in ipairs(fight.order or {}) do
+                T.Eq((ns.Mobs.Get(id, instanceID) or {}).fight or fight.fight, fight.fight, id .. " is of " .. fight.fight)
+            end
+        end
+    end
+    T.Eq(ns.Mobs.Sections(36), nil, "a dungeon has none")
+    local where = {}
+    for _, section in ipairs(ns.Mobs.Sections(2981)) do
+        if section.kind == "boss" and ns.Mobs.InSection(section, nil, "Druid of the Claw") then where[#where + 1] = section.name end
+    end
+    T.Eq(table.concat(where, ","), "Time-Lost Battalion,Restoring the Polar God (Elder Minderel)", "a druid of both fights is in both")
+end)
+
+T.Case("MB.Groups: all of a raid's trash gets marks, and the group can be sent the list", function()
+    for instanceID in pairs(ns.Mobs.fights) do
+        local set = {}
+        local mobs = ns.UIRules.Search(ns.UIRules.KnownMobs("i:" .. instanceID), "", set)
+        local known = {}
+        for _, mob in ipairs(mobs) do if not mob.likely then known[#known + 1] = mob end end
+        ns.UIRules.AddMany(set, known, "KILL")
+        local trash = {}
+        for key, rule in pairs(set) do if not (ns.Mobs.Get(rule.npcID, instanceID) or {}).boss then trash[key] = rule end end
+        T.True(ns.Comms.PackRules("i:" .. instanceID, trash) ~= nil, "the trash of " .. instanceID .. " fits a message")
+        local input = Raid({})
+        input.rules = set
+        for _, group in ipairs(MB.Groups(input, ns.Mobs.Sections(instanceID))) do
+            for _, key in ipairs(group.keys) do
+                T.True(group.marks[key].icon ~= nil, set[key].name .. " in " .. group.section.name)
+            end
+        end
+    end
 end)

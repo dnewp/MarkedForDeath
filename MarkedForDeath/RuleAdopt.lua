@@ -14,6 +14,7 @@ Docs/client-reference.md); a secret answer is treated as unreadable and nothing 
 A pending set whose name has since become a listed instance (Data_Instances gained its id,
 as the 2026-12-09 raids did from the client data) does not wait for the zone change: every
 Sync, the first at login, moves it under "i:<id>" straight away (RuleAdopt.AdoptKnown).
+The same Sync moves rules under a boss name no npc has to the npcs' own (Rules.FixNames).
 ]]
 
 ns.RuleAdopt = ns.RuleAdopt or {}
@@ -99,7 +100,13 @@ local function AdoptKnownNow()
             m.name, m.added, m.added == 1 and "rule" or "rules")
         if ns.UI and ns.UI.Changed then pcall(ns.UI.Changed, "rules", m.key) end
     end
-    if #moved > 0 and ns.Comms and ns.Comms.RulesChanged then pcall(ns.Comms.RulesChanged) end
+    local fixed = ns.Rules.FixNames(ns.db and ns.db.rules, ns.Mobs.renamed, ns.Mobs.Name)
+    if fixed > 0 then
+        ns.Printf("%d raid %s had a name the game does not use; renamed so Mark pack can find the mob.",
+            fixed, fixed == 1 and "rule" or "rules")
+        if ns.UI and ns.UI.Changed then pcall(ns.UI.Changed, "rules") end
+    end
+    if (#moved > 0 or fixed > 0) and ns.Comms and ns.Comms.RulesChanged then pcall(ns.Comms.RulesChanged) end
 end
 
 local function Check()

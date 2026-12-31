@@ -27,7 +27,7 @@ library needs (LibICName's ReadRealms), so an embedded copy without ICKit's Core
 recognises realm suffixes.
 ]]
 
-local VERSION = "0.17.0"
+local VERSION = "0.18.0"
 local CLAIM = "ICKit-Kit"   -- the LibStub key the winning copy registers
 
 local Kit = {}

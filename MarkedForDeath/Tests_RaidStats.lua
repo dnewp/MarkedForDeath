@@ -363,8 +363,8 @@ local function InspectRig(opts)
         end,
         now = function() return rig.now end,
         epoch = function() return rig.epoch end,
-        dateFn = os.date,
-        timeFn = os.time,
+        dateFn = date,
+        timeFn = time,
     })
     if opts.only then rig.units.raid2 = nil end
     -- Queued and past the first pull's grace, unless the case wants otherwise.
@@ -662,9 +662,9 @@ T.Case("Inspect: off does nothing; the log and estimates are capped", function()
     T.Eq(Inspect.LOG_CAP, 500, "log cap")
     T.Eq(Inspect.ParseLink("|cff|Hitem:19019:1900:0:0|h[Thunderfury]|h|r"), 19019, "parse a link")
     T.Eq(select(2, Inspect.ParseLink("|Hitem:19019:1900:0|h")), 1900, "and its enchant")
-    local oneAm = os.time({ year = 2026, month = 12, day = 28, hour = 1 })
-    T.Eq(Inspect.Night(oneAm, os.date), "2026-12-27", "1 am is still the night before")
-    local a, b = Inspect.NightBounds(oneAm, os.date, os.time)
-    T.Eq(a, os.time({ year = 2026, month = 12, day = 27, hour = 6, min = 0, sec = 0 }), "the night starts at 06:00")
+    local oneAm = time({ year = 2026, month = 12, day = 28, hour = 1 })
+    T.Eq(Inspect.Night(oneAm, date), "2026-12-27", "1 am is still the night before")
+    local a, b = Inspect.NightBounds(oneAm, date, time)
+    T.Eq(a, time({ year = 2026, month = 12, day = 27, hour = 6, min = 0, sec = 0 }), "the night starts at 06:00")
     T.Eq(b - a, 86400, "and runs a day")
 end)

@@ -119,7 +119,7 @@ end
 -- A whole number held to lo..hi, else the default.
 function LootMaster.Clamp(v, lo, hi, default)
     v = tonumber(v)
-    if not v or v ~= v then return default end
+    if not v or v ~= v or v == math.huge then return default end
     v = math.floor(v + 0.5)
     if v < lo then return lo end
     if v > hi then return hi end

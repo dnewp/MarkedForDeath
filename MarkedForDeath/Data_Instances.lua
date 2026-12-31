@@ -20,6 +20,7 @@ hand only in the same format, one entry per line.
     Instances.Get(id, list)         -> the entry, or nil for an id nobody listed
     Instances.Name(id, list)        -> its name, or nil
     Instances.Encounter(encID, list) -> name, instanceID, placeholder; nil for an unknown encounter
+    Instances.IsRaid(id, list)      -> true for a listed raid; what the tabs' lists offer
     Instances.IsPlaceholder(name, encID) -> true for "<instance> boss (<encID>)"
     Instances.FindByName(name, list, pending) -> id or nil, then the pending entry or nil
     Instances.Difficulty(diffID)    -> the DIFFICULTIES row, or nil
@@ -156,6 +157,11 @@ function Instances.Get(id, list)
     list = list or Instances.list
     if type(id) ~= "number" then return nil end
     return list[id]
+end
+
+function Instances.IsRaid(id, list)
+    local entry = Instances.Get(id, list)
+    return entry ~= nil and entry.kind == "raid"
 end
 
 function Instances.Name(id, list)

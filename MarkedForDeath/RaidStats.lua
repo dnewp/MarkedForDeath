@@ -113,7 +113,7 @@ end
 
 -- A number in [lo, hi], else nil.
 local function Range(v, lo, hi)
-    if type(v) ~= "number" or v ~= v or v < lo or v > hi then return nil end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v < lo or v > hi then return nil end
     return v
 end
 
@@ -484,7 +484,11 @@ ns.OnReady("raidstats", function()
             return ns.Stats.Read(ns.Stats.ClientAPI(), { reason = reason, now = time(), clock = GetTime(), encounter = enc })
         end,
         group = function() return group end,
-        send = function(msg, channel) SendOrHold(msg, channel, GetTime() + RaidStats.TTL) end,
+        send = function(msg, channel)
+            -- The helper has one switch, and off there means nothing is shared.
+            if ns.HELPER and ns.db.settings.enabled == false then return end
+            SendOrHold(msg, channel, GetTime() + RaidStats.TTL)
+        end,
         after = function(seconds, fn) C_Timer.After(seconds, fn) end,
         random = math.random,
         now = time,

@@ -33,6 +33,9 @@ local LOG_LINES = 4         -- status slots for combat logging
 local CONFLICT_LINES = 5    -- for other addons
 local WHY_LINES = 9         -- for the marking reasons: at most nine of DebugWhy's show at once (solo rules out rights, stale needs a built button)
 
+local CD_COLUMNS = 3        -- raid cooldown tick boxes across
+local CD_COLUMN_W = 200     -- px, one of them; three fit the narrowest window
+
 local LEVEL_ROLE = { block = "bad", warn = "warn", info = "textDim" }
 
 --------------------------------------------------------------------------------
@@ -304,6 +307,44 @@ local function Build()
     controls.listed = Slots(1)
     controls.log = Slots(LOG_LINES)
 
+    -- My raid check
+    Heading("My raid check")
+    controls.popup = Check("Show what I am missing on a ready check", function(on) ns.UISelfCheck.SetPopUp(on) end,
+        "My raid check", "In a raid, a ready check brings up a small window when you lack a buff, a flask, food or a repair.",
+        "If you lead or assist, the full raid check opens instead. Same window any time: /mfd me.")
+    ButtonRow({ { "Check me now", 120, function() ns.UISelfCheck.Toggle() end,
+        "Opens or closes the window that lists what you are missing." } })
+
+    -- Raid cooldowns
+    Heading("Raid cooldowns")
+    local showLabel = W.Label(content, "Show the window")
+    controls.cdShow = W.Choice(content, 220, 22, {
+        choices = ns.Cooldowns.SHOW, value = ns.Cooldowns.DEFAULT_SHOW,
+        onChange = function(show) ns.UICooldowns.SetShow(show) end,
+    })
+    controls.cdShow:SetPoint("TOPLEFT", content, "TOPLEFT", 110, -y)
+    showLabel:SetPoint("RIGHT", controls.cdShow, "LEFT", -8, 0)
+    Tip(controls.cdShow, "Raid cooldowns", "Bars on screen for who has battle res, Soulstone, Ankh and the like, and when each is back.",
+        "In a boss fight the game hides other players' spells: click a bar when someone uses it.",
+        "Players with Marked For Death or its Helper send theirs before and after each fight.")
+    y = y + ROW + 4
+    controls.cdLocked = Check("Locked in place", function(on) ns.UICooldowns.SetLocked(on) end,
+        "Locked in place", "The window cannot be dragged. Same as /mfd cd lock.")
+    controls.cdTrack = {}
+    for i, spell in ipairs(ns.Cooldowns.SPELLS) do
+        local column = (i - 1) % CD_COLUMNS
+        local box = W.CheckBox(content, { onClick = function(on) ns.UICooldowns.SetTracked(spell.key, on) end })
+        box:SetPoint("TOPLEFT", content, "TOPLEFT", 4 + column * CD_COLUMN_W, -(y + 2))
+        local label = W.Label(content, spell.name)
+        label:SetPoint("LEFT", box, "RIGHT", 6, 0)
+        Tip(box, spell.name, "Back after " .. ns.Cooldowns.Clock(spell.cd) .. " at most; talents can make it sooner.")
+        controls.cdTrack[spell.key] = box
+        if column == CD_COLUMNS - 1 or i == #ns.Cooldowns.SPELLS then y = y + ROW end
+    end
+    y = y + 4
+    ButtonRow({ { "Show a sample", 120, function() ns.UICooldowns.Test() end,
+        "Puts the window up with made-up raiders, so you can place it. Press again to take it away.", "cdTest" } })
+
     -- Loot history
     Heading("Loot history")
     local keepLabel = W.Label(content, "Keep history for")
@@ -366,6 +407,14 @@ function UIS.Refresh()
         end
     end
     Fill(controls.companion, { { companionText, companionRole } })
+
+    controls.popup:SetChecked(ns.db.check.popup ~= false)
+
+    local cooldowns = ns.cdb.cooldowns
+    controls.cdShow:SetValue(cooldowns.show or ns.Cooldowns.DEFAULT_SHOW)
+    controls.cdTest:SetLabel(ns.UICooldowns.Testing() and "Hide the sample" or "Show a sample")
+    controls.cdLocked:SetChecked(cooldowns.locked == true)
+    for key, box in pairs(controls.cdTrack) do box:SetChecked(ns.Cooldowns.Tracked(cooldowns, key)) end
 
     controls.keep:SetValue(ns.LootHistory.Level(type(s.loot) == "table" and s.loot.historyQuality or nil))
 

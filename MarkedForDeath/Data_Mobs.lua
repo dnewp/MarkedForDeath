@@ -8,15 +8,30 @@ Owned by lane E (data and capture). Everything between the GENERATED markers is 
 by scripts/mfd-forever-capture.lua when it merges capture exports; edit it by hand only in
 the same format, one mob per line, ids ascending.
 
-    Mobs.byInstance                 [instanceID] = { [npcID] = { name, boss, elite, creature } }
+    Mobs.byInstance                 [instanceID] = { [npcID] = { name, boss, elite, creature,
+                                                fight } }; fight: the boss fight it belongs to,
+                                                when that is not its own name
 
     Mobs.Get(npcID, instanceID, byInstance)   -> the entry, or nil
     Mobs.Name(npcID, instanceID, byInstance)  -> its name, or nil
-    Mobs.ForInstance(instanceID, byInstance)  -> { { id, name, boss }, ... } bosses first, then by name
+    Mobs.ForInstance(instanceID, byInstance)  -> { { id, name, boss, creature, fight }, ... },
+                                                 bosses first, then by name
     Mobs.Find(name, byInstance)               -> { { id, instance }, ... } every exact (case-insensitive) match
     Mobs.Count(byInstance)                    -> mobs, instances
 
     Mobs.likelyByInstance           [instanceID] = { [npcID] = name }
+    Mobs.unseenByInstance           the same shape, for the raids: kept by hand, joined into likely
+    Mobs.renamed                    [instanceID] = { [old name] = { npcID, ... } }: names this
+                                    file once gave that no npc has (Rules.FixNames)
+    Mobs.fights                     [instanceID] = { { fight, encounter, boss, order, trash = {
+                                    { npcID, ... }, ... } }, ... }: the raids' bosses in the
+                                    order they are met, each with the trash before it, by
+                                    pack. boss: who players call the fight by, when that is
+                                    not its name; order: npc ids, first to kill first
+    Mobs.Sections(instanceID, fights, byInstance) -> the parts a raid is marked in: { { id,
+                                    kind = "trash"|"boss"|"other", name, encounter, npcs, names }, ... },
+                                    or nil for an instance without fights
+    Mobs.InSection(section, npcID, name) -> whether that mob belongs to it
     Mobs.Likely(instanceID, likely, byInstance) -> { { id, name, likely = true }, ... } by name,
                                                   leaving out any mob known in that instance
 
@@ -39,14 +54,11 @@ Where the entries come from (ids and names as facts; no code or table layout cop
     (logsforever.com/api/mobs), merged with scripts/mfd-forever-capture.lua --feed:
     new npc ids and boss flags only, never a rename.
   - capture: /mfd capture in game, merged by scripts/mfd-forever-capture.lua.
-  - raid bosses of Hyjal Summit, Barrow Deeps, Onyxia's Lair and Krol'dok Stronghold: the
-    Forever client's own data, build 1.60.1.70888 (achievement criteria npc ids; game
-    data). Each is filed under the name the criteria give the fight, which for a fight of
-    several npcs (Ravus and Darlissa, Council of Thorns) is the fight's name, not one
-    npc's; a capture replaces it with the npc's own name. Time-Lost Battalion has no npc id
-    there, and the other members of the multi-npc fights wait for a capture.
-  - Elder Tangleclaw's four totems and Crushing Waters (the water bubble put on a player):
-    ids and names from a combat log of the fight, 2026-12-21.
+  - Hyjal Summit, Barrow Deeps and Onyxia's Lair (2026-12-30): every enemy the uploaded
+    raid logs had seen (critters, player totems and pets left out), the bosses and boss
+    summons of the Forever client's own data, and each one's English name and creature
+    type from Wowhead's Forever tooltips. A mob in a fight of several, and an add, names
+    its fight. Krol'dok Stronghold's boss is the client's data alone.
 ]]
 
 ns.Mobs = ns.Mobs or {}
@@ -555,7 +567,10 @@ Mobs.byInstance = {
         [16059] = { name = "Theldren" },
     },
     [249] = { -- Onyxia's Lair
-        [10184] = { name = "Onyxia", boss = true },
+        [10184] = { name = "Onyxia", boss = true, creature = "Dragonkin" },
+        [11262] = { name = "Onyxian Whelp", creature = "Dragonkin", fight = "Onyxia" },
+        [12129] = { name = "Onyxian Warder", creature = "Dragonkin" },
+        [267197] = { name = "Onyxian Lair Guard", creature = "Dragonkin", fight = "Onyxia" },
     },
     [289] = { -- Scholomance
         [1853] = { name = "Darkmaster Gandling", boss = true },
@@ -787,18 +802,81 @@ Mobs.byInstance = {
         [247126] = { name = "Atrexis the Grave Knight", boss = true },
     },
     [2981] = { -- Hyjal Summit
-        [249787] = { name = "Anara Chillwind", boss = true },
-        [249790] = { name = "Bandalar", boss = true },
-        [250070] = { name = "Old Gloomlurker", boss = true },
-        [250074] = { name = "Tracker Stillwind", boss = true },
-        [250075] = { name = "Gharalis the Abyssal", boss = true },
-        [250076] = { name = "Ancient of Decay", boss = true },
-        [250077] = { name = "Kathris the Haunted", boss = true },
-        [250078] = { name = "Nythus the Dreambound", boss = true },
-        [250079] = { name = "The Wild King", boss = true },
-        [250082] = { name = "Council of Thorns", boss = true },
-        [253861] = { name = "Elder Minderel", boss = true },
-        [257638] = { name = "Sylvestris Dusksong", boss = true },
+        [249474] = { name = "Rustleaf Fox", creature = "Beast" },
+        [249787] = { name = "Anara Chillwind", boss = true, creature = "Humanoid", fight = "Priestess of the Eclipse" },
+        [249790] = { name = "Bandalar, Summit Guardian", boss = true, creature = "Humanoid", fight = "Bandalar" },
+        [249823] = { name = "Treant", creature = "Elemental", fight = "Bandalar" },
+        [250070] = { name = "Old Gloomlurker", boss = true, creature = "Elemental" },
+        [250071] = { name = "Stormwraith", boss = true, creature = "Beast", fight = "Sylvestris Dusksong" },
+        [250074] = { name = "Tracker Stillwind", boss = true, creature = "Humanoid", fight = "Wild Hunt Tracker" },
+        [250075] = { name = "Gharalis the Abyssal", boss = true, creature = "Undead" },
+        [250076] = { name = "Ancient of Decay", boss = true, creature = "Elemental" },
+        [250077] = { name = "Kathris", boss = true, creature = "Undead", fight = "Kathris the Haunted" },
+        [250078] = { name = "Nythus the Dreambound", boss = true, creature = "Dragonkin" },
+        [250079] = { name = "Valdrus Blackthorne", boss = true, creature = "Humanoid", fight = "The Wild King" },
+        [250080] = { name = "Basaltus", boss = true, creature = "Giant", fight = "Time-Lost Battalion" },
+        [250081] = { name = "Vaelorian", boss = true, creature = "Humanoid", fight = "Time-Lost Battalion" },
+        [250082] = { name = "Elder Sendariel", boss = true, creature = "Humanoid", fight = "Council of Thorns" },
+        [250083] = { name = "Lady Starsong", boss = true, creature = "Humanoid", fight = "Council of Thorns" },
+        [250084] = { name = "Baelin Ashleaf", boss = true, creature = "Humanoid", fight = "Council of Thorns" },
+        [250085] = { name = "Mave Whisperwind", boss = true, creature = "Humanoid", fight = "Council of Thorns" },
+        [253745] = { name = "Steelbark Ancient", creature = "Elemental" },
+        [253861] = { name = "Elder Minderel", boss = true, creature = "Humanoid", fight = "Restoring the Polar God" },
+        [254160] = { name = "Huntress Aelandra", creature = "Humanoid", fight = "Restoring the Polar God" },
+        [254161] = { name = "Huntress Sylandris", creature = "Humanoid", fight = "Restoring the Polar God" },
+        [254472] = { name = "Kathris", creature = "Undead", fight = "Gharalis the Abyssal" },
+        [256470] = { name = "Ancient Protector", creature = "Giant" },
+        [256477] = { name = "Druid of the Talon", creature = "Humanoid" },
+        [256478] = { name = "Druid of the Claw", creature = "Humanoid" },
+        [256479] = { name = "Snow Giant", creature = "Giant" },
+        [256480] = { name = "Mountain Giant", creature = "Giant" },
+        [256481] = { name = "Blackthorne Sentinel", creature = "Humanoid" },
+        [256490] = { name = "Blackthorne Huntress", creature = "Humanoid" },
+        [256500] = { name = "Elder Shardtooth", creature = "Beast" },
+        [256502] = { name = "Frostsaber", creature = "Beast" },
+        [256503] = { name = "Elder Nightsaber", creature = "Beast" },
+        [256506] = { name = "Blackthorne Ranger", creature = "Humanoid" },
+        [256654] = { name = "Wild Spirit", creature = "Elemental", fight = "The Wild King" },
+        [256746] = { name = "Silken Tomb", fight = "The Wild King" },
+        [256819] = { name = "Fragmented Soul", creature = "Undead", fight = "Kathris the Haunted" },
+        [257210] = { name = "Crushing Bramble", fight = "Nythus the Dreambound" },
+        [257495] = { name = "Mist-Forgotten Horror", creature = "Elemental", fight = "Old Gloomlurker" },
+        [257638] = { name = "Sylvestris Dusksong", boss = true, creature = "Humanoid" },
+        [260779] = { name = "Ancient Protector", creature = "Giant" },
+        [260786] = { name = "Stone Giant", creature = "Giant" },
+        [260787] = { name = "Elder Frostsaber", creature = "Beast" },
+        [261790] = { name = "Astraea", boss = true, creature = "Dragonkin", fight = "Time-Lost Battalion" },
+        [262443] = { name = "Underdusk Frenzy", creature = "Beast" },
+        [262445] = { name = "Ancient Crocolisk", creature = "Beast" },
+        [263294] = { name = "Priestess of the Moon", creature = "Humanoid" },
+        [263298] = { name = "Dryad", creature = "Humanoid" },
+        [263338] = { name = "Rotting Keeper", creature = "Humanoid" },
+        [263407] = { name = "Spectral Mauler", creature = "Elemental" },
+        [263450] = { name = "Mistborn Ravager", creature = "Elemental" },
+        [264133] = { name = "Huntress", creature = "Humanoid", fight = "Time-Lost Battalion" },
+        [264134] = { name = "Dryad", creature = "Humanoid", fight = "Time-Lost Battalion" },
+        [264135] = { name = "Druid of the Claw", creature = "Humanoid", fight = "Time-Lost Battalion" },
+        [264137] = { name = "Archer", creature = "Humanoid", fight = "Time-Lost Battalion" },
+        [264138] = { name = "Treant Sapling", creature = "Elemental", fight = "Time-Lost Battalion" },
+        [264192] = { name = "Ghoul", creature = "Undead" },
+        [264193] = { name = "Banshee", creature = "Undead" },
+        [265016] = { name = "Seeping Wretch", creature = "Elemental" },
+        [265018] = { name = "Sunless Atrocity", creature = "Elemental" },
+        [265113] = { name = "Foglurker", creature = "Humanoid", fight = "Old Gloomlurker" },
+        [265265] = { name = "Howling Matriarch", creature = "Beast" },
+        [265271] = { name = "Blackthorne Sentinel", creature = "Humanoid" },
+        [265272] = { name = "Blackthorne Ranger", creature = "Humanoid" },
+        [265462] = { name = "Umbral Void", fight = "Priestess of the Eclipse" },
+        [265464] = { name = "Anara Chillwind", fight = "Priestess of the Eclipse" },
+        [270731] = { name = "Blackthorne Sentinel", creature = "Humanoid", fight = "Restoring the Polar God" },
+        [270764] = { name = "Druid of the Talon", creature = "Beast", fight = "Restoring the Polar God" },
+        [270765] = { name = "Druid of the Claw", creature = "Beast", fight = "Restoring the Polar God" },
+        [274411] = { name = "Fungus", fight = "Ancient of Decay" },
+        [275929] = { name = "Treant", creature = "Elemental", fight = "Council of Thorns" },
+        [276773] = { name = "Crypt Fiend", creature = "Undead" },
+        [276774] = { name = "Crypt Scarab" },
+        [276781] = { name = "Abomination", creature = "Undead" },
+        [276806] = { name = "Giant Infernal", creature = "Demon" },
     },
     [2998] = { -- Excavation Site: Wetlands
         [260322] = { name = "Saltspine", boss = true },
@@ -828,20 +906,87 @@ Mobs.byInstance = {
         [258968] = { name = "Overseer Mugg", boss = true },
     },
     [3052] = { -- Barrow Deeps
-        [259866] = { name = "Well of Sorrow", boss = true },
-        [259867] = { name = "Chillhowl", boss = true },
-        [259902] = { name = "Khalith the Dreadspinner", boss = true },
-        [259904] = { name = "Elder Tangleclaw", boss = true },
-        [259905] = { name = "Ravus and Darlissa", boss = true },
-        [259907] = { name = "Amethrax", boss = true },
-        [259911] = { name = "Del'lynar Songwood", boss = true },
-        [259912] = { name = "Sonya Darkhallow", boss = true },
-        [267484] = { name = "Earth Totem" },
-        [267487] = { name = "Fire Totem" },
-        [267488] = { name = "Water Totem" },
-        [267489] = { name = "Wind Totem" },
-        [268428] = { name = "Crushing Waters" },
-        [271308] = { name = "Broodweaver Arrax" }, -- fights beside Khalith, one encounter
+        [259866] = { name = "Well of Sorrow", boss = true, creature = "Elemental" },
+        [259867] = { name = "Chillhowl", boss = true, creature = "Beast" },
+        [259902] = { name = "Khalith the Dreadspinner", boss = true, creature = "Beast" },
+        [259904] = { name = "Elder Tangleclaw", boss = true, creature = "Humanoid" },
+        [259905] = { name = "Ravus", boss = true, creature = "Demon", fight = "Ravus and Darlissa" },
+        [259906] = { name = "Darlissa", boss = true, creature = "Demon", fight = "Ravus and Darlissa" },
+        [259907] = { name = "Amethrax", boss = true, creature = "Giant" },
+        [259911] = { name = "Del'lynar Songwood", boss = true, creature = "Humanoid" },
+        [259912] = { name = "Sonya Darkhallow", boss = true, creature = "Humanoid", fight = "The Fallen Warden" },
+        [259913] = { name = "Umbrinoth", boss = true, creature = "Demon" },
+        [260151] = { name = "Hoarfrost Revenant", creature = "Elemental" },
+        [260152] = { name = "Frost Elemental", creature = "Elemental" },
+        [260154] = { name = "Frost Giant", creature = "Giant" },
+        [260433] = { name = "Fungal Abomination", creature = "Elemental" },
+        [260435] = { name = "Unstable Spore", creature = "Elemental" },
+        [260451] = { name = "Forlorn Sentinel", creature = "Undead" },
+        [260452] = { name = "Phantom Druid", creature = "Undead" },
+        [260455] = { name = "Doomed Naturalist", creature = "Undead" },
+        [260456] = { name = "Spectral Wildkin", creature = "Undead" },
+        [260574] = { name = "Deathvenom Spiderling", creature = "Beast" },
+        [260575] = { name = "Deathvenom Spider", creature = "Beast" },
+        [261108] = { name = "Avatar of Vengeance", creature = "Humanoid", fight = "The Fallen Warden" },
+        [264341] = { name = "Coiled Gallows", fight = "Khalith the Dreadspinner" },
+        [264530] = { name = "Spirit of Vengeance", fight = "The Fallen Warden" },
+        [264891] = { name = "Corrupted Tear", creature = "Elemental", fight = "Well of Sorrow" },
+        [265648] = { name = "Blistering Carbuncle", creature = "Elemental" },
+        [265694] = { name = "Deathvenom Crawler", creature = "Beast" },
+        [265713] = { name = "Fungal Brute" },
+        [265728] = { name = "Arcane Image", fight = "Del'lynar Songwood" },
+        [265793] = { name = "Fel Imp", creature = "Demon", fight = "Umbrinoth" },
+        [265803] = { name = "Infernal", creature = "Demon", fight = "Umbrinoth" },
+        [266079] = { name = "Felhunter", creature = "Demon", fight = "Umbrinoth" },
+        [266100] = { name = "Enraged Felguard", creature = "Demon", fight = "Umbrinoth" },
+        [266586] = { name = "Deepfrost Weaver", creature = "Beast" },
+        [266590] = { name = "Deepscar Yeti", creature = "Humanoid" },
+        [266592] = { name = "Deepscar Wendigo", creature = "Humanoid" },
+        [266595] = { name = "Deepscar Seer", creature = "Humanoid" },
+        [266598] = { name = "Deepscar Brute", creature = "Humanoid" },
+        [266605] = { name = "Deepfrost Matriarch", creature = "Beast" },
+        [266607] = { name = "Deepfrost Spiderling", creature = "Beast" },
+        [266749] = { name = "Ice Elemental", creature = "Elemental" },
+        [267484] = { name = "Earth Totem", fight = "Elder Tangleclaw" },
+        [267487] = { name = "Fire Totem", fight = "Elder Tangleclaw" },
+        [267488] = { name = "Water Totem", fight = "Elder Tangleclaw" },
+        [267489] = { name = "Wind Totem", fight = "Elder Tangleclaw" },
+        [267527] = { name = "Blackmaw Totemic", creature = "Humanoid" },
+        [267528] = { name = "Blackmaw Avenger", creature = "Humanoid" },
+        [267530] = { name = "Blackmaw Augur", creature = "Humanoid" },
+        [267531] = { name = "Blackmaw Defender", creature = "Humanoid" },
+        [267532] = { name = "Blackmaw Shaman", creature = "Humanoid" },
+        [267533] = { name = "Blackmaw Warrior", creature = "Humanoid" },
+        [267535] = { name = "Blackmaw Ursa", creature = "Humanoid" },
+        [267629] = { name = "Raging Rumbler", creature = "Elemental", fight = "Elder Tangleclaw" },
+        [267799] = { name = "Blackmaw Hunter", creature = "Humanoid" },
+        [267834] = { name = "Crystal Revenant", creature = "Elemental" },
+        [267967] = { name = "Vor'danaar Huntress", creature = "Humanoid" },
+        [267968] = { name = "Vor'danaar Sentinel", creature = "Humanoid" },
+        [267969] = { name = "Vor'danaar Priestess", creature = "Humanoid" },
+        [267979] = { name = "Vor'danaar Sentry", creature = "Humanoid" },
+        [268017] = { name = "Vor'danaar Wildkin", creature = "Humanoid" },
+        [268076] = { name = "Healing Ward" },
+        [268077] = { name = "Fire Nova Totem" },
+        [268252] = { name = "Nightsaber", creature = "Beast" },
+        [268428] = { name = "Crushing Waters", fight = "Elder Tangleclaw" },
+        [269090] = { name = "Hungering Felhound", creature = "Demon" },
+        [271308] = { name = "Broodweaver Arrax", boss = true, creature = "Beast", fight = "Khalith the Dreadspinner" },
+        [271356] = { name = "Stone Giant", creature = "Giant" },
+        [271381] = { name = "Rime Elemental", creature = "Elemental" },
+        [271405] = { name = "Legashi Spiritcaller", creature = "Demon" },
+        [271408] = { name = "Fel Pollutant", creature = "Elemental" },
+        [271411] = { name = "Legashi Warlock", creature = "Demon" },
+        [271412] = { name = "Legashi Slayer", creature = "Demon" },
+        [271413] = { name = "Enslaved Felhunter", creature = "Demon" },
+        [271418] = { name = "Fel Imp", creature = "Demon" },
+        [271419] = { name = "Blackmaw Screecher", creature = "Beast" },
+        [271484] = { name = "Guardian Effigy", fight = "The Fallen Warden" },
+        [271494] = { name = "Vor'danaar Jailer", creature = "Humanoid" },
+        [272552] = { name = "Guardian Effigy", fight = "The Fallen Warden" },
+        [272553] = { name = "Guardian Effigy", fight = "The Fallen Warden" },
+        [277690] = { name = "Ze'flaera", creature = "Dragonkin" },
+        [277691] = { name = "Oghma", creature = "Humanoid" },
     },
     [3065] = { -- Hall of Thanes
         [261306] = { name = "Faldrim Anvilmar", boss = true },
@@ -870,13 +1015,6 @@ Mobs.likelyByInstance = {
         [246991] = "Magister Hawkhelm",
         [247003] = "Seeking Remnant",
         [247033] = "Bloodshrike",
-    },
-    [2981] = { -- Hyjal Summit
-        [249779] = "Barkskin Cub",
-        [253852] = "Bristleback Quilboar",
-        [253860] = "Stick Stalker",
-        [253871] = "Hyjal Druid",
-        [257642] = "Thor'mok",
     },
     [2998] = { -- Excavation Site: Wetlands
         [260796] = "Marsh Crocolisk",
@@ -914,15 +1052,6 @@ Mobs.likelyByInstance = {
     [3039] = { -- Krol'dok Stronghold
         [258976] = "Slumbering Druid",
     },
-    [3052] = { -- Barrow Deeps
-        [259857] = "Farholde Sentry",
-        [259868] = "Shurome's Specimen",
-        [259869] = "Mushroom",
-        [259874] = "Deadwood Warden",
-        [259875] = "Chieftain Deeproar",
-        [259876] = "Deadwood Death Mystic",
-        [259900] = "Hadurk Mendelsen",
-    },
     [3065] = { -- Hall of Thanes
         [261330] = "Bik Zipzit",
         [263394] = "Bethra'zel",
@@ -931,6 +1060,203 @@ Mobs.likelyByInstance = {
     },
 }
 -- END GENERATED likely
+
+-- Raid mobs the client's data or Wowhead names beside the raids' own, not seen in any uploaded
+-- log yet: shown as "maybe" like the likely ones, and dropped from the list once known. Kept by
+-- hand (2026-12-30), apart from the likely block so the weekly sync does not lose them.
+-- BEGIN GENERATED unseen
+Mobs.unseenByInstance = {
+    [2981] = { -- Hyjal Summit
+        [250063] = "Grizzled Timbermaw Bear",
+        [250072] = "Feral Timbermaw Boar",
+        [256469] = "Ancient of War",
+        [256471] = "Ancient Sapling",
+        [256475] = "Ancient of Lore",
+        [256491] = "Enraged Hippogryph",
+        [256501] = "Wolf",
+        [259856] = "Force of Nature",
+        [263296] = "Scout",
+        [263934] = "Boulder",
+        [267514] = "Dread Raven Spirit",
+        [267516] = "Thunder Lizard Spirit",
+        [267517] = "Spider Spirit",
+        [272308] = "Rootbinder Wanolwyn",
+    },
+    [3052] = { -- Barrow Deeps
+        [264427] = "Swollen Horror",
+        [264429] = "Deathvenom Skitterer",
+        [264892] = "Pure Tear",
+        [266583] = "Deepfrost Skitterer",
+        [266587] = "Deepfrost Creeper",
+        [266602] = "Deepfrost Webspinner",
+        [267526] = "Blackmaw Ambusher",
+        [277474] = "Blackmaw Devotee",
+    },
+}
+-- END GENERATED unseen
+
+for instanceID, mobs in pairs(Mobs.unseenByInstance) do
+    local likely = Mobs.likelyByInstance[instanceID] or {}
+    Mobs.likelyByInstance[instanceID] = likely
+    for id, name in pairs(mobs) do
+        local known = Mobs.byInstance[instanceID] and Mobs.byInstance[instanceID][id]
+        if not known and not likely[id] then likely[id] = name end
+    end
+end
+
+-- Names earlier versions listed that are a fight's or an achievement's, not an npc's, so a
+-- rule under one could never be targeted: the npcs that stand for each.
+Mobs.renamed = {
+    [2981] = {
+        ["Bandalar"] = { 249790 },
+        ["Kathris the Haunted"] = { 250077 },
+        ["The Wild King"] = { 250079 },
+        ["Council of Thorns"] = { 250082, 250083, 250084, 250085 },
+    },
+    [3052] = {
+        ["Ravus and Darlissa"] = { 259905, 259906 },
+    },
+}
+
+-- The raids in the order they are walked, and the trash pulled on the way to each boss, from
+-- 2,310 trash pulls in the raid logs uploaded to Logs Forever by 2026-12-30. A mob is under
+-- every boss it is regularly met before. One line per pack: mobs pulled together, in the order
+-- they usually die. Hyjal's wings are done in any order; the bosses are in the order of Method's
+-- guides (method.gg/wow-forever/raids, read 2026-12-30), and so is what to kill first in a fight
+-- and which adds it has where no log shows it. Kept by hand.
+Mobs.fights = {
+    [249] = { -- Onyxia's Lair
+        { fight = "Onyxia", encounter = 1084, trash = {
+            { 12129 }, -- Onyxian Warder
+        } },
+    },
+    [2981] = { -- Hyjal Summit
+        { fight = "Bandalar", encounter = 3337,
+            order = { 249823, 249790 },
+            trash = {
+            { 249474 }, -- Rustleaf Fox
+        } },
+        { fight = "Ancient of Decay", encounter = 3344, trash = {
+            { 263338, 256478, 253745 }, -- Rotting Keeper, Druid of the Claw, Steelbark Ancient
+        } },
+        { fight = "Time-Lost Battalion", encounter = 3339,
+            order = { 264137, 264133, 264134, 264135, 264138, 250081, 250080, 261790 },
+            trash = {
+            { 276773, 276781, 264192, 264193 }, -- Crypt Fiend, Abomination, Ghoul, Banshee
+            { 276806 }, -- Giant Infernal
+            { 276774 }, -- Crypt Scarab
+        } },
+        { fight = "Sylvestris Dusksong", encounter = 3340, trash = {
+            { 265265, 265272, 263298, 265271 }, -- Howling Matriarch, Blackthorne Ranger, Dryad, Blackthorne Sentinel
+            { 264138 }, -- Treant Sapling
+        } },
+        { fight = "Old Gloomlurker", encounter = 3338,
+            order = { 257495, 265113, 250070 },
+            trash = {
+            { 263450, 263407, 265018, 265016 }, -- Mistborn Ravager, Spectral Mauler, Sunless Atrocity, Seeping Wretch
+            { 264133 }, -- Huntress
+            { 264137 }, -- Archer
+        } },
+        { fight = "Gharalis the Abyssal", encounter = 3345, trash = {
+            { 262443 }, -- Underdusk Frenzy
+            { 262445 }, -- Ancient Crocolisk
+        } },
+        { fight = "Kathris the Haunted", encounter = 3346,
+            order = { 256819, 250077 },
+            trash = {
+            { 263294, 265272, 256490, 265271 }, -- Priestess of the Moon, Blackthorne Ranger, Blackthorne Huntress, Blackthorne Sentinel
+            { 256477 }, -- Druid of the Talon
+            { 256503, 260779, 260786 }, -- Elder Nightsaber, Ancient Protector, Stone Giant
+            { 263298 }, -- Dryad
+        } },
+        { fight = "Priestess of the Eclipse", encounter = 3341, boss = "Anara Chillwind", trash = {
+            { 256502, 263294, 260787, 265271 }, -- Frostsaber, Priestess of the Moon, Elder Frostsaber, Blackthorne Sentinel
+            { 265272, 256490, 260779, 260786 }, -- Blackthorne Ranger, Blackthorne Huntress, Ancient Protector, Stone Giant
+            { 256480 }, -- Mountain Giant
+        } },
+        { fight = "Restoring the Polar God", encounter = 3342, boss = "Elder Minderel",
+            order = { 270765, 270764, 254160, 254161, 270731, 253861 },
+            trash = {
+            { 256502, 263294, 260787, 256490 }, -- Frostsaber, Priestess of the Moon, Elder Frostsaber, Blackthorne Huntress
+            { 256500, 260786 }, -- Elder Shardtooth, Stone Giant
+            { 256479 }, -- Snow Giant
+        } },
+        { fight = "Wild Hunt Tracker", encounter = 3343, boss = "Tracker Stillwind", trash = {} },
+        { fight = "Council of Thorns", encounter = 3347, trash = {} },
+        { fight = "Nythus the Dreambound", encounter = 3348,
+            order = { 257210, 250078 },
+            trash = {} },
+        { fight = "The Wild King", encounter = 3349, boss = "Valdrus Blackthorne",
+            order = { 256654, 256746, 250079 },
+            trash = {} },
+    },
+    [3052] = { -- Barrow Deeps
+        { fight = "Chillhowl", encounter = 3491, trash = {
+            { 266590, 266592, 266598, 271381 }, -- Deepscar Yeti, Deepscar Wendigo, Deepscar Brute, Rime Elemental
+            { 271356, 266749, 260151, 260152 }, -- Stone Giant, Ice Elemental, Hoarfrost Revenant, Frost Elemental
+            { 266595 }, -- Deepscar Seer
+            { 260154 }, -- Frost Giant
+        } },
+        { fight = "Amethrax", encounter = 3484, trash = {
+            { 271356, 267834, 260152 }, -- Stone Giant, Crystal Revenant, Frost Elemental
+            { 267531 }, -- Blackmaw Defender
+            { 260154 }, -- Frost Giant
+        } },
+        { fight = "Elder Tangleclaw", encounter = 3486,
+            order = { 268428, 267487, 267489, 267488, 267484, 267629, 259904 },
+            trash = {
+            { 267527, 268077, 267532, 267535 }, -- Blackmaw Totemic, Fire Nova Totem, Blackmaw Shaman, Blackmaw Ursa
+            { 267530, 271411, 267533, 271405 }, -- Blackmaw Augur, Legashi Warlock, Blackmaw Warrior, Legashi Spiritcaller
+            { 271418, 271412 }, -- Fel Imp, Legashi Slayer
+            { 267531, 267528 }, -- Blackmaw Defender, Blackmaw Avenger
+            { 271413, 268076 }, -- Enslaved Felhunter, Healing Ward
+            { 271419, 267799 }, -- Blackmaw Screecher, Blackmaw Hunter
+            { 267834 }, -- Crystal Revenant
+        } },
+        { fight = "Khalith the Dreadspinner", encounter = 3489, trash = {
+            { 266586, 266605, 266607, 260433 }, -- Deepfrost Weaver, Deepfrost Matriarch, Deepfrost Spiderling, Fungal Abomination
+            { 266592, 266598 }, -- Deepscar Wendigo, Deepscar Brute
+            { 260575, 265694 }, -- Deathvenom Spider, Deathvenom Crawler
+            { 267834 }, -- Crystal Revenant
+        } },
+        { fight = "Well of Sorrow", encounter = 3483,
+            order = { 264891, 259866 },
+            trash = {
+            { 271408 }, -- Fel Pollutant
+            { 260574, 265648, 265713, 260433 }, -- Deathvenom Spiderling, Blistering Carbuncle, Fungal Brute, Fungal Abomination
+            { 266607 }, -- Deepfrost Spiderling
+            { 260455, 260451, 260456, 260452 }, -- Doomed Naturalist, Forlorn Sentinel, Spectral Wildkin, Phantom Druid
+            { 260575, 265694 }, -- Deathvenom Spider, Deathvenom Crawler
+            { 266749 }, -- Ice Elemental
+        } },
+        { fight = "Del'lynar Songwood", encounter = 3487, trash = {
+            { 267967, 267969, 267979, 267968 }, -- Vor'danaar Huntress, Vor'danaar Priestess, Vor'danaar Sentry, Vor'danaar Sentinel
+            { 271494 }, -- Vor'danaar Jailer
+            { 277690 }, -- Ze'flaera
+            { 260575, 265694 }, -- Deathvenom Spider, Deathvenom Crawler
+            { 268252 }, -- Nightsaber
+            { 269090 }, -- Hungering Felhound
+            { 268017 }, -- Vor'danaar Wildkin
+        } },
+        { fight = "Ravus and Darlissa", encounter = 3485, trash = {
+            { 268017, 271484, 267968, 271494 }, -- Vor'danaar Wildkin, Guardian Effigy, Vor'danaar Sentinel, Vor'danaar Jailer
+            { 260456 }, -- Spectral Wildkin
+            { 277691 }, -- Oghma
+        } },
+        { fight = "The Fallen Warden", encounter = 3490, boss = "Sonya Darkhallow",
+            order = { 261108, 259912 },
+            trash = {
+            { 267967, 267969, 267979, 267968 }, -- Vor'danaar Huntress, Vor'danaar Priestess, Vor'danaar Sentry, Vor'danaar Sentinel
+            { 271484 }, -- Guardian Effigy
+            { 268017 }, -- Vor'danaar Wildkin
+            { 271494 }, -- Vor'danaar Jailer
+            { 277691 }, -- Oghma
+        } },
+        { fight = "Umbrinoth", encounter = 3488,
+            order = { 265793, 266100, 266079, 265803, 259913 },
+            trash = {} },
+    },
+}
 
 local function Lower(s)
     return type(s) == "string" and s:lower() or nil
@@ -955,7 +1281,8 @@ function Mobs.ForInstance(instanceID, byInstance)
     local mobs = type(instanceID) == "number" and byInstance[instanceID]
     if not mobs then return list end
     for id, entry in pairs(mobs) do
-        list[#list + 1] = { id = id, name = entry.name, boss = entry.boss == true }
+        list[#list + 1] = { id = id, name = entry.name, boss = entry.boss == true,
+            creature = entry.creature, fight = entry.fight }
     end
     table.sort(list, function(a, b)
         if a.boss ~= b.boss then return a.boss end
@@ -991,6 +1318,60 @@ function Mobs.Count(byInstance)
         for _ in pairs(list) do mobs = mobs + 1 end
     end
     return mobs, instances
+end
+
+-- A mob can be in several sections: some trash also joins a boss fight. npcs has one id per
+-- name, in kill order: the fight's own order, then any other bosses and adds of it. The last section, "other", holds
+-- the known mobs no pull and no fight places; it is also where an unknown mob belongs.
+function Mobs.Sections(instanceID, fights, byInstance)
+    fights = fights or Mobs.fights
+    byInstance = byInstance or Mobs.byInstance
+    local order = type(instanceID) == "number" and fights[instanceID]
+    if not order then return nil end
+    local known = Mobs.ForInstance(instanceID, byInstance)
+    local out, placed = {}, {}
+    local function Section(id, kind, name, encounter)
+        local section = { id = id, kind = kind, name = name, encounter = encounter, npcs = {}, names = {}, has = {} }
+        out[#out + 1] = section
+        return section
+    end
+    local function Put(section, id, name)
+        local key = Lower(name)
+        section.has[id] = true
+        placed[key] = true
+        if not section.has[key] then
+            section.has[key] = true
+            section.npcs[#section.npcs + 1] = id
+            section.names[#section.names + 1] = key
+        end
+    end
+    for _, fight in ipairs(order) do
+        local trash = Section("t" .. fight.encounter, "trash", "Trash before " .. (fight.boss or fight.fight), fight.encounter)
+        for _, pack in ipairs(fight.trash) do
+            for _, id in ipairs(pack) do
+                local name = Mobs.Name(id, instanceID, byInstance)
+                if name then Put(trash, id, name) end
+            end
+        end
+        local boss = Section("b" .. fight.encounter, "boss",
+            fight.fight .. (fight.boss and (" (" .. fight.boss .. ")") or ""), fight.encounter)
+        for _, id in ipairs(fight.order or {}) do
+            local name = Mobs.Name(id, instanceID, byInstance)
+            if name then Put(boss, id, name) end
+        end
+        for _, mob in ipairs(known) do
+            if mob.fight == fight.fight or (mob.boss and mob.name == fight.fight) then Put(boss, mob.id, mob.name) end
+        end
+    end
+    local other = Section("other", "other", "Other mobs")
+    for _, mob in ipairs(known) do
+        if not placed[Lower(mob.name)] then Put(other, mob.id, mob.name) end
+    end
+    return out
+end
+
+function Mobs.InSection(section, npcID, name)
+    return (npcID ~= nil and section.has[npcID] == true) or (name ~= nil and section.has[Lower(name)] == true)
 end
 
 -- One instance's likely mobs as a list, by name, minus any that byInstance knows there

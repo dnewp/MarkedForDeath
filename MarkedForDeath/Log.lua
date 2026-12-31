@@ -30,6 +30,7 @@ Log.KINDS = {
     say = "something was sent to the group",
     death = "a tank or healer death was called",
     lead = "who is Raid Lead changed",
+    cooldown = "a raider came back to life in a boss fight, and what it was taken for",
     logging = "combat logging turned on or off",
     conflict = "another addon doing one of the same jobs",
     capture = "capture mode",

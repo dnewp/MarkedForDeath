@@ -45,7 +45,7 @@ local floor, format = math.floor, string.format
 
 local DASH = { "-", "textDim" }
 
-local function Num(v) return type(v) == "number" and v == v and v or nil end
+local function Num(v) return type(v) == "number" and v == v and v ~= math.huge and v or nil end
 
 local function Age(seconds)
     if ns.UI and ns.UI.Age then return ns.UI.Age(seconds) end

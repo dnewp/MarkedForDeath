@@ -33,7 +33,7 @@ local button
 
 --[[
 view = { enabled, minimap (shown), act = { open(key), toggleEnabled(), float(),
-check(), minimap(on) } }. Returns W.Menu items.
+check(), me(), minimap(on) } }. Returns W.Menu items.
 ]]
 function Launcher.MenuItems(view)
     view = view or {}
@@ -48,6 +48,7 @@ function Launcher.MenuItems(view)
         { text = "Roles", onClick = Do("open", "roles") },
         { text = "Rules", onClick = Do("open", "rules") },
         { text = "Raid check", onClick = Do("check") },
+        { text = "My raid check", onClick = Do("me") },
         { text = "Settings", onClick = Do("open", "settings") },
         { divider = true },
         { text = "Floating assignment panel", onClick = Do("float") },
@@ -95,6 +96,7 @@ local function Menu(owner)
             check = function()
                 if ns.RaidCheckUI and ns.RaidCheckUI.ShowGrid then ns.RaidCheckUI.ShowGrid() else ns.UI.Open("check") end
             end,
+            me = function() ns.UISelfCheck.Toggle() end,
             float = function() if ns.UIAssignments then ns.UIAssignments.Toggle() end end,
             toggleEnabled = function() ns.UI.SetEnabled(not ns.UI.IsEnabled()) end,
             minimap = function(on) Launcher.SetShown(on) end,

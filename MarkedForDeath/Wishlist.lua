@@ -72,8 +72,9 @@ local function CleanNote(note)
     return note
 end
 
+-- ~= math.huge is what refuses NaN in game, where NaN equals every number.
 local function IsItem(id)
-    return type(id) == "number" and id > 0 and id % 1 == 0
+    return type(id) == "number" and id ~= math.huge and id > 0 and id % 1 == 0
 end
 
 local function SetExtra(list, itemId, offspec, note)
@@ -149,7 +150,8 @@ function Wishlist.Adopt(store, guid, phaseId, entry)
     if cur and cur.updatedAt and entry.updatedAt <= cur.updatedAt then return false end
     local rows = {}
     for n, r in ipairs(entry.items) do
-        if type(r) == "table" and IsItem(r.itemId) and type(r.rank) == "number" and r.rank == r.rank then
+        if type(r) == "table" and IsItem(r.itemId) and type(r.rank) == "number" and r.rank == r.rank
+            and r.rank ~= math.huge then
             rows[#rows + 1] = { row = r, n = n }
         end
     end

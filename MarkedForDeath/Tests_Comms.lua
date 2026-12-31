@@ -453,6 +453,9 @@ T.Case("Comms.PackPlan/CheckPlan: the Raid Lead's steps arrive as MarkPlan steps
     other[1].name = "Mob Z"
     T.True(Comms.PackPlan("i:33", other).h ~= msg.h, "a changed plan changes the digest")
     T.True(Comms.PackPlan("i:34", steps).h ~= msg.h, "and so does another instance")
+    local fight = Comms.PackPlan("i:33", steps, "b3344:1")
+    T.True(fight.h ~= msg.h, "and the same marks for another fight")
+    T.Eq(Comms.CheckPlan(fight).stop, "b3344:1", "the fight arrives")
 end)
 
 T.Case("Comms.CheckPlan: one bad step refuses the plan", function()
@@ -498,20 +501,20 @@ T.Case("Comms.WantRules: the lead asks everyone, everyone asks the lead, nobody 
     T.Eq(Comms.WantRules(With({ iAmLead = true, have = "aaaaaaaa" })), nil, "already held at that digest")
     T.Eq(Comms.WantRules(With({ iAmLead = true, have = "bbbbbbbb" })), "ask", "a changed digest is asked again")
     T.Eq(Comms.WantRules(With({ iAmLead = true, askedAt = 95 })), nil, "asked 5 s ago: wait")
-    T.Eq(Comms.WantRules(With({ iAmLead = true, askedAt = 85 })), "ask", "asked 15 s ago: ask again")
+    T.Eq(Comms.WantRules(With({ iAmLead = true, askedAt = 50 })), "ask", "asked 50 s ago: ask again")
     T.Eq(Comms.WantRules(With({ count = 0 })), "empty", "no rules: recorded empty without a message")
     T.Eq(Comms.WantRules(With({ count = 0, have = "aaaaaaaa" })), nil, "an empty set already held")
 end)
 
-T.Case("Comms.ShouldAnswer: only requests for me, for this instance, not twice in 10 s", function()
+T.Case("Comms.ShouldAnswer: only requests for me, for this instance, not twice in 45 s", function()
     local ctx = { me = "G-me", key = "i:33", answeredAt = nil, now = 100 }
     T.Eq(Comms.ShouldAnswer({ to = "G-me", key = "i:33" }, ctx), true, "mine, this instance")
     T.Eq(Comms.ShouldAnswer({ to = "G-other", key = "i:33" }, ctx), false, "someone else's request")
     T.Eq(Comms.ShouldAnswer({ to = "G-me", key = "i:34" }, ctx), false, "another instance")
     ctx.answeredAt = 95
     T.Eq(Comms.ShouldAnswer({ to = "G-me", key = "i:33" }, ctx), false, "answered 5 s ago")
-    ctx.answeredAt = 80
-    T.Eq(Comms.ShouldAnswer({ to = "G-me", key = "i:33" }, ctx), true, "answered 20 s ago")
+    ctx.answeredAt = 40
+    T.Eq(Comms.ShouldAnswer({ to = "G-me", key = "i:33" }, ctx), true, "answered 60 s ago")
     T.Eq(Comms.ShouldAnswer({ to = nil, key = "i:33" }, { me = nil, key = "i:33", now = 1 }), false,
         "my guid unknown answers nothing")
 end)
@@ -531,20 +534,20 @@ end)
 -- Durability, names, the report
 --------------------------------------------------------------------------------
 
-T.Case("Comms.ParseDurability and DurabilityOf: LibDurability's wire format and its sums", function()
-    local p, b = Comms.ParseDurability("87,1")
+T.Case("Durability.Parse and Of: LibDurability's wire format and its sums", function()
+    local p, b = ns.Durability.Parse("87,1")
     T.Eq(p, 87, "percent")
     T.Eq(b, 1, "broken")
-    T.Eq(Comms.ParseDurability("120,0"), 100, "capped at 100")
-    T.Eq(Comms.ParseDurability("R"), nil, "a request is not an answer")
-    T.Eq(Comms.ParseDurability("87"), nil, "half an answer")
-    T.Eq(Comms.ParseDurability("-5,0"), nil, "a negative")
-    T.Eq(Comms.ParseDurability(nil), nil, "nothing")
-    local pct, broken = Comms.DurabilityOf({ [1] = { 50, 100 }, [5] = { 0, 100 }, [7] = { nil, nil } })
+    T.Eq(ns.Durability.Parse("120,0"), 100, "capped at 100")
+    T.Eq(ns.Durability.Parse("R"), nil, "a request is not an answer")
+    T.Eq(ns.Durability.Parse("87"), nil, "half an answer")
+    T.Eq(ns.Durability.Parse("-5,0"), nil, "a negative")
+    T.Eq(ns.Durability.Parse(nil), nil, "nothing")
+    local pct, broken = ns.Durability.Of({ [1] = { 50, 100 }, [5] = { 0, 100 }, [7] = { nil, nil } })
     T.Near(pct, 25, 0.001, "150 of 200 ... 50 of 200 is 25%")
     T.Eq(broken, 1, "one broken item")
-    T.Eq(Comms.DurabilityOf({}), nil, "nothing worn that wears")
-    T.Eq(Comms.DurabilityOf({ { 0, 0 } }), nil, "a zero-max item does not count")
+    T.Eq(ns.Durability.Of({}), nil, "nothing worn that wears")
+    T.Eq(ns.Durability.Of({ { 0, 0 } }), nil, "a zero-max item does not count")
 end)
 
 T.Case("Comms.MatchSender: full names, a lone first name, and Name-Realm land on the member", function()

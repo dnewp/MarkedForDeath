@@ -1,7 +1,7 @@
 local addonName, ns = ...
 
 --[[
-Rules: a mob rule names a job and a rank, never an icon. Pure: no client call, ever; every
+Rules: a mob rule names a job and a rank, or an icon the mob always gets. Pure: no client call, ever; every
 function takes its tables as arguments.
 
 Owned by lane A (model).
@@ -14,6 +14,9 @@ known. A rule:
     { name = "Scarlet Sorcerer", npcID = 4294, intent = "SHEEP", rank = 20,
       fallback = "KILL", maxCount = 2, from = "me", updated = 1793836800 }
 
+`icon` (1 to 8, optional) is a mark of the mob's own: it gets that icon whatever its job, so
+the job then only says what an addon without marks of their own makes of the rule.
+
 Matching works by npc id where the id is readable and by name where the name is readable.
 Blind (both secret) matches nothing; the allocator then runs on the rules themselves.
 
@@ -21,9 +24,11 @@ Blind (both secret) matches nothing; the allocator then runs on the rules themse
     Rules.IsPending(key)            "name:<instance>": a raid with no id yet
     Rules.PendingKey(name)          "name:Onyxia's Lair", or nil
     Rules.AdoptPending(byKey, key, name)  pending sets of that name moved under key
+    Rules.FixNames(byKey, renamed, nameOf)  rules under a name no npc has, moved to the npcs'
     Rules.CheckName(name)           the trimmed name, or nil and why (quotes, ; refused)
     Rules.Key(rule)                 "n:<name>" | "id:<npc>" | nil
     Rules.New(fields)               a checked rule, or nil and why
+    Rules.IconNamed(text)           the icon number of "moon", or nil
     Rules.Ranked(set)               the rules by rank, ties by key
     Rules.Renumber(list)            ranks 10, 20, 30 ... in list order
     Rules.Match(set, mob)           rule, key for { npcID, name }: id first, then name
@@ -123,9 +128,10 @@ local function PositiveInt(v)
 end
 
 --[[
-fields: { name, npcID, intent, rank, fallback, maxCount, from, updated }. Returns a fresh
+fields: { name, npcID, intent, rank, fallback, maxCount, icon, from, updated }. Returns a fresh
 rule or nil and why. intent defaults to KILL; a job and a fallback must be known; a
-fallback must be a job that can be marked (not IGNORE) and differ from the job.
+fallback must be a job that can be marked (not IGNORE) and differ from the job. An icon is
+1 to 8 and never goes with IGNORE.
 ]]
 function Rules.New(fields)
     if type(fields) ~= "table" then return nil, "nothing to make a rule from" end
@@ -155,10 +161,23 @@ function Rules.New(fields)
         if not PositiveInt(fields.maxCount) then return nil, "max count is a whole number from 1" end
         rule.maxCount = fields.maxCount
     end
+    if fields.icon ~= nil then
+        if not PositiveInt(fields.icon) or fields.icon > 8 then return nil, "a mark is a number from 1 to 8" end
+        if intent == "IGNORE" then return nil, "a mob that is never marked cannot have a mark" end
+        rule.icon = fields.icon
+    end
     rule.rank = type(fields.rank) == "number" and fields.rank or Rules.RANK_STEP
     rule.from = fields.from
     rule.updated = fields.updated
     return rule
+end
+
+-- "moon" -> 5, in any case; nil for anything that is not a mark's name.
+function Rules.IconNamed(text)
+    for icon, name in ipairs(ns.Seats.ICON_NAMES) do
+        if lower(name) == lower(text) then return icon end
+    end
+    return nil
 end
 
 function Rules.Ranked(set)
@@ -245,6 +264,55 @@ function Rules.Merge(mine, theirs, from)
 end
 
 --[[
+byKey: db.rules. renamed: Mobs.renamed. nameOf(npcID, instanceID): the npc's own name. A rule
+under a retired name becomes one rule per npc that stands for it, in its place in the order
+with its job; an npc the set already rules keeps that rule. Edits byKey. Returns how many
+rules moved.
+]]
+function Rules.FixNames(byKey, renamed, nameOf)
+    if type(byKey) ~= "table" then return 0 end
+    local fixed = 0
+    for instanceID, names in pairs(renamed or {}) do
+        local set = byKey["i:" .. instanceID]
+        if type(set) == "table" then
+            local out, order, changed = {}, {}, false
+            local retired, others = {}, {}
+            for old, ids in pairs(names) do retired[lower(old)] = ids end
+            for key, rule in pairs(set) do
+                if not (type(rule.name) == "string" and retired[lower(rule.name)]) then others[key] = rule end
+            end
+            local ruled = Index(others)
+            local function Keep(rule)
+                local key = Rules.Key(rule)
+                if key and not out[key] then
+                    out[key] = rule
+                    order[#order + 1] = rule
+                end
+            end
+            for _, rule in ipairs((Rules.Ranked(set))) do
+                local ids = type(rule.name) == "string" and retired[lower(rule.name)]
+                if ids then
+                    changed = true
+                    fixed = fixed + 1
+                    for _, id in ipairs(ids) do
+                        local copy = Util.DeepCopy(rule)
+                        copy.name, copy.npcID = nameOf(id, instanceID), id
+                        if copy.name and not MatchIn(ruled, copy) then Keep(copy) end
+                    end
+                else
+                    Keep(rule)
+                end
+            end
+            if changed then
+                Rules.Renumber(order)
+                byKey["i:" .. instanceID] = out
+            end
+        end
+    end
+    return fixed
+end
+
+--[[
 byKey: db.rules. instanceKey: "i:<id>" of the instance just entered; instanceName: its name
 as the client gave it. Every pending set whose name matches (case and spacing aside) moves
 under instanceKey: rules already there win and stay on top, the pending ones follow in their
@@ -284,11 +352,13 @@ function Rules.AdoptPending(byKey, instanceKey, instanceName)
 end
 
 --[[
-A pasted kill order, highest priority first, one mob per line, an optional job after "=":
+A pasted kill order, highest priority first, one mob per line, an optional job
+or mark after "=":
 
     Scarlet Sorcerer = sheep
     Scarlet Monk
     4294 = banish
+    Huntress = moon
 
 Blank lines and lines starting with -- or # are skipped. Returns an array of rules ranked
 10, 20 ... or nil and the first bad line. One bad line refuses the whole paste: half a
@@ -303,12 +373,13 @@ function Rules.ParseBulk(text)
         if trimmed ~= "" and trimmed:sub(1, 2) ~= "--" and trimmed:sub(1, 1) ~= "#" then
             local subject, job = trimmed:match("^(.-)%s*=%s*(.-)$")
             if not subject then subject = trimmed end
-            local intent = (job and job ~= "") and string.upper(job) or "KILL"
+            local icon = job and Rules.IconNamed(job)
+            local intent = (job and job ~= "" and not icon) and string.upper(job) or "KILL"
             if not CC.IsKnown(intent) then return nil, "line " .. n .. ": unknown job '" .. job .. "'" end
             local id = subject:match("^%d+$") and tonumber(subject)
             local rule, why = Rules.New({
                 npcID = id or nil, name = (not id) and subject or nil,
-                intent = intent, rank = (#rules + 1) * Rules.RANK_STEP,
+                intent = intent, icon = icon, rank = (#rules + 1) * Rules.RANK_STEP,
             })
             if not rule then return nil, "line " .. n .. ": " .. why end
             local key = lower(Rules.Key(rule))
@@ -357,7 +428,7 @@ function Rules.ToJSON(byInstance, meta)
         for _, rule in ipairs((Rules.Ranked(byInstance[instanceKey]))) do
             out[#out + 1] = {
                 name = rule.name, npc = rule.npcID, job = rule.intent, priority = rule.rank,
-                fallback = rule.fallback, maxCount = rule.maxCount,
+                fallback = rule.fallback, maxCount = rule.maxCount, mark = rule.icon,
             }
         end
         if #out > 0 then doc.rules[instanceKey] = out end
@@ -379,6 +450,7 @@ local function ReadEntry(instanceKey, index, entry)
         rank = tonumber(entry.priority) or index * Rules.RANK_STEP,
         fallback = fallback,
         maxCount = tonumber(entry.maxCount),
+        icon = tonumber(entry.mark),
     })
     if not rule then return nil, instanceKey .. ": rule " .. index .. ": " .. why end
     return rule

@@ -50,7 +50,6 @@ T.Case("Data_Auras: no id is claimed twice, and every entry names its source", f
     for id, c in pairs(Auras.CONSUMABLES) do
         T.True(SOURCES[c.src], tostring(id) .. " source")
         T.True(c.kind == "flask" or c.kind == "elixir", tostring(id) .. " kind")
-        T.True(c.slot == nil or c.slot == "battle" or c.slot == "guardian", tostring(id) .. " slot")
     end
     for id, f in pairs(Auras.FOOD) do T.True(SOURCES[f.src], tostring(id) .. " food source") end
 end)
@@ -77,7 +76,7 @@ T.Case("Data_Auras: the Forever-only ids are present", function()
     T.Eq(ids[1328127].what, "ignored", "Endless Experience is not raid preparation")
     T.Eq(ids[FORT].key, "FORT", "Fortitude rank seen by the probe")
     T.Eq(ids[INT].key, "INT", "Arcane Intellect rank seen by the probe")
-    T.Eq(ids[11371].slot, "guardian", "Gift of Arthas is a guardian elixir")
+    T.Eq(ids[11371].what, "elixir", "Gift of Arthas is an elixir")
 end)
 
 T.Case("Data_Auras: Buff finds a column by key", function()
@@ -151,27 +150,26 @@ end)
 T.Case("Flask rule: a flask, or two elixirs, meets it", function()
     T.Eq((Cell(Model.Classify(Ids(TITANS)), "FLASK")), Model.OK, "a flask")
     local status, text = Cell(Model.Classify(Ids(MONGOOSE, SAGES)), "FLASK")
-    T.Eq(status, Model.OK, "battle and guardian")
+    T.Eq(status, Model.OK, "two elixirs")
     T.Eq(text, "2 elixirs", "says how many")
-    -- Two elixirs without known slots: right on vanilla rules, and where slots exist two
-    -- of one kind cannot be worn together anyway.
+    T.Eq((Cell(Model.Classify(Ids(MONGOOSE, 17539)), "FLASK")), Model.OK, "any two: both were battle elixirs in TBC")
     T.Eq((Cell(Model.Classify(Ids(1327736, 1327737)), "FLASK")), Model.OK, "two Endless elixirs")
 end)
 
-T.Case("Flask rule: one elixir names the half that is missing", function()
+T.Case("Flask rule: one elixir wants a second, whichever it is", function()
     local status, text, label = Cell(Model.Classify(Ids(MONGOOSE)), "FLASK")
     T.Eq(status, Model.MISSING, "half is missing")
     T.Eq(text, "1 elixir", "the cell says one")
-    T.Eq(label, "Guardian elixir", "a battle elixir wants a guardian")
-    T.Eq(select(3, Cell(Model.Classify(Ids(BRUTE)), "FLASK")), "Battle elixir", "and the other way")
-    T.Eq(select(3, Cell(Model.Classify(Ids(1327736)), "FLASK")), "Second elixir", "slot unknown")
+    T.Eq(label, "Second elixir", "Mongoose")
+    T.Eq(select(3, Cell(Model.Classify(Ids(BRUTE)), "FLASK")), "Second elixir", "Brute Force")
+    T.Eq(select(3, Cell(Model.Classify(Ids(1327736)), "FLASK")), "Second elixir", "an Endless one")
     T.Eq(select(3, Cell(Model.Classify(Ids(FORT)), "FLASK")), "Flask or elixirs", "nothing at all")
 end)
 
 -- Anniversary, 2026-09-14: a raider wore Major Agility and Gift of Arthas at every pull and
 -- was called out at all eleven, because the table did not know Gift of Arthas. Listed or
 -- not, it must count.
-T.Case("Flask rule: Gift of Arthas beside a battle elixir is two elixirs", function()
+T.Case("Flask rule: Gift of Arthas beside another elixir is two elixirs", function()
     T.Eq((Cell(Model.Classify(Ids(MONGOOSE, 11371)), "FLASK")), Model.OK, "by id")
     local s = Model.Classify({ { id = MONGOOSE }, { id = 999009, name = "Gift of Arthas" } })
     T.Eq((Cell(s, "FLASK")), Model.OK, "and by name when its id is not the classic one")
@@ -579,10 +577,10 @@ T.Case("Data_Auras: the Well Fed of tea and smoothies is listed, whatever the cl
     end
 end)
 
-T.Case("RaidCheck.Elapsed: from an aura's duration and end, nil when it cannot be known", function()
-    T.Eq(ns.RaidCheck.Elapsed(30, 121, 100), 9, "30 s long, 21 s left")
-    T.Eq(ns.RaidCheck.Elapsed(0, 0, 100), nil, "no duration")
-    T.Eq(ns.RaidCheck.Elapsed(nil, nil, 100), nil, "hidden")
+T.Case("OwnRead.Elapsed: from an aura's duration and end, nil when it cannot be known", function()
+    T.Eq(ns.OwnRead.Elapsed(30, 121, 100), 9, "30 s long, 21 s left")
+    T.Eq(ns.OwnRead.Elapsed(0, 0, 100), nil, "no duration")
+    T.Eq(ns.OwnRead.Elapsed(nil, nil, 100), nil, "hidden")
 end)
 
 T.Case("RaidCheckUI.GridCell: eating draws the dimmed icon, or amber words", function()

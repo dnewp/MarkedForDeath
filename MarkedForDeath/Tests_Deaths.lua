@@ -143,13 +143,14 @@ T.Case("Deaths.Fight: the id from data, then the event's name, then unknown", fu
     T.Eq(Deaths.Decide(Death("G-TANK"), s).action, "say", "an unknown boss takes the tank default")
 end)
 
-T.Case("Deaths.BossRows: every encounter, by instance then boss", function()
+T.Case("Deaths.BossRows: every raid encounter, by instance then boss", function()
     local rows = Deaths.BossRows({
-        [2999] = { name = "Ruins of Lordaeron", encounters = { [3411] = "Viktor the Vile", [3354] = "Rath'mael" } },
-        [2970] = { kind = "unknown", encounters = { [3479] = "Min'loth the Serpent" } },
-        [36] = { name = "The Deadmines" },
+        [2999] = { name = "Ruins of Lordaeron", kind = "raid", encounters = { [3411] = "Viktor the Vile", [3354] = "Rath'mael" } },
+        [2970] = { kind = "raid", encounters = { [3479] = "Min'loth the Serpent" } },
+        [36] = { name = "The Deadmines", kind = "party", encounters = { [3676] = "Miner Johnson" } },
+        [249] = { name = "Onyxia's Lair", kind = "raid" },
     })
-    T.Eq(#rows, 3, "instances without encounters list nothing")
+    T.Eq(#rows, 3, "no dungeon, and nothing for a raid without encounters")
     T.Eq(rows[1].boss, "Rath'mael", "Ruins first, its bosses by name")
     T.Eq(rows[2].encounterID, 3411, "then Viktor")
     T.Eq(rows[3].instance, "instance 2970", "an unnamed instance by id, sorted last")
@@ -263,7 +264,7 @@ end
 T.Case("Announce.Lines: Skull first, owners named, nobody marked", function()
     local lines = Announce.Lines(Resolved())
     T.Eq(#lines, 1, "the default plan fits one line")
-    T.True(lines[1]:find("^Skull>Kill 1 | Cross>Kill 2"), "kill seats first, Skull leading")
+    T.True(lines[1]:find("^Skull>Kill 1 / Cross>Kill 2"), "kill seats first, Skull leading")
     T.True(lines[1]:find("Moon>Sheep 1 Frosty", 1, true), "an owner by name")
     T.True(lines[1]:find("Star>Sheep 2 (nobody)", 1, true), "a seat nobody can take")
     T.Eq(#Announce.Lines({ seats = {} }), 0, "an empty plan says nothing")

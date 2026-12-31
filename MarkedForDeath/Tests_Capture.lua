@@ -91,8 +91,8 @@ end)
 -- The 2026-12-09 raids and the dungeons not open yet, by id from the client data (build
 -- 70888). encounters: how many DungeonEncounter rows each lists, nil where most are encrypted.
 local DATAMINED = {
-    { id = 2981, name = "Hyjal Summit", kind = "raid", size = 20, bosses = 12, encounters = 13 },
-    { id = 3052, name = "Barrow Deeps", kind = "raid", size = 10, bosses = 8, encounters = 9 },
+    { id = 2981, name = "Hyjal Summit", kind = "raid", size = 20, bosses = 19, encounters = 13 },
+    { id = 3052, name = "Barrow Deeps", kind = "raid", size = 10, bosses = 11, encounters = 9 },
     { id = 249, name = "Onyxia's Lair", kind = "raid", size = 40, bosses = 1 },
     { id = 3039, name = "Krol'dok Stronghold", kind = "party", size = 5, bosses = 1, encounters = 5 },
     { id = 2974, name = "Blackmaw Hold", kind = "party", size = 5, bosses = 0, encounters = 7 },
@@ -213,10 +213,39 @@ T.Case("Mobs: the datamined raids' bosses are listed under their instance", func
     end
     T.Eq(Mobs.Name(10184, 249), "Onyxia", "Onyxia")
     T.Eq(Mobs.Get(250079, 2981).boss, true, "The Wild King is a boss")
-    T.Eq(Mobs.Name(259905, 3052), "Ravus and Darlissa", "the Barrow Deeps pair by its first npc")
+    T.Eq(Mobs.Name(250079, 2981), "Valdrus Blackthorne", "under his own name")
+    T.Eq(Mobs.Get(250079, 2981).fight, "The Wild King", "with his fight's")
+    T.Eq(Mobs.Name(259905, 3052), "Ravus", "one of the Barrow Deeps pair")
+    T.Eq(Mobs.Get(259906, 3052).fight, "Ravus and Darlissa", "and the other names the fight")
+    T.Eq(Mobs.Name(259913, 3052), "Umbrinoth", "Barrow Deeps' last boss")
     T.Eq(Mobs.Name(258968, 3039), "Overseer Mugg", "Krol'dok's boss, as the encounter names him")
     local found = Mobs.Find("chillhowl")
     T.Eq(found[1] and found[1].instance, 3052, "Find reaches a Barrow Deeps boss")
+end)
+
+T.Case("Mobs: the raids list their trash and adds, in English, with creature types a job knows", function()
+    local types = { Humanoid = true, Beast = true, Demon = true, Elemental = true, Undead = true,
+        Dragonkin = true, Giant = true }
+    for id, least in pairs({ [249] = 4, [2981] = 60, [3052] = 70 }) do
+        local n = 0
+        for npc, mob in pairs(Mobs.byInstance[id]) do
+            n = n + 1
+            T.True(ns.Rules.CheckName(mob.name) ~= nil, "a rule can hold " .. npc)
+            T.Eq(mob.name:find("[\128-\255]"), nil, npc .. " is the English name")
+            T.True(mob.creature == nil or types[mob.creature], npc .. " has a known creature type")
+        end
+        T.True(n >= least, "instance " .. id .. " lists " .. n)
+    end
+    T.Eq(Mobs.Name(260451, 3052), "Forlorn Sentinel", "a mob only a Russian client had logged")
+end)
+
+T.Case("Mobs.renamed: every retired name stands for npcs the data has, and is gone from it", function()
+    for id, names in pairs(Mobs.renamed) do
+        for old, npcs in pairs(names) do
+            T.Eq(#Mobs.Find(old), 0, old .. " is no npc's name")
+            for _, npc in ipairs(npcs) do T.True(Mobs.Name(npc, id) ~= nil, old .. " has " .. npc) end
+        end
+    end
 end)
 
 T.Case("Instances.Difficulty: the ids for 5, 10, 20 and 40", function()

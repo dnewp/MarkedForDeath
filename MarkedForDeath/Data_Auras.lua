@@ -27,7 +27,7 @@ Every id carries where it came from, so a wrong one can be traced:
 
     Auras.BUFFS        the class buff columns, in grid order
     Auras.BLESSINGS    paladin blessings, single and greater as one label
-    Auras.CONSUMABLES  [spellId] = { kind = "flask" | "elixir", slot, name, src }
+    Auras.CONSUMABLES  [spellId] = { kind = "flask" | "elixir", name, src }
     Auras.FOOD         [spellId] = { name, src }; FOOD_ICON and FOOD_NAMES are fallbacks
     Auras.EATING       spell ids of sitting down to eat; EATING_ICON and EATING_NAMES are fallbacks
     Auras.DRINKING     spell ids of drinking, water and buff tea alike; DRINKING_NAMES is the fallback
@@ -90,11 +90,9 @@ Auras.BLESSINGS = {
 --------------------------------------------------------------------------------
 
 --[[
-`slot` is the elixir's slot as TBC filed the vanilla elixirs (battle or guardian), or nil
-when it is not known. Whether Forever keeps slots at all is not known: vanilla had none.
-The model does not need to know: "a flask, or two elixirs" is right either way, because
-where slots exist two battle elixirs cannot be worn together. The slot only words a
-callout ("Guardian elixir" rather than "Second elixir").
+Forever has no battle and guardian elixirs: any elixirs stack, with each other and with a
+flask (raid logs of 2026-12-16 and 12-23: a flask, Shadow Power, Greater Arcane Elixir and
+Elixir of the Owl on one warlock, every pull).
 ]]
 Auras.CONSUMABLES = {
     [17626] = { kind = "flask", name = "Flask of the Titans", src = "eui" },
@@ -105,13 +103,13 @@ Auras.CONSUMABLES = {
     [17638] = { kind = "flask", name = "Flask of Chromatic Resistance", src = "dbcache" },
     [17624] = { kind = "flask", name = "Flask of Petrification", src = "classic" },
 
-    [17538] = { kind = "elixir", slot = "battle", name = "Elixir of the Mongoose", src = "eui" },
-    [17539] = { kind = "elixir", slot = "battle", name = "Greater Arcane Elixir", src = "eui" },
-    [11474] = { kind = "elixir", slot = "battle", name = "Elixir of Shadow Power", src = "eui" },
-    [21920] = { kind = "elixir", slot = "battle", name = "Elixir of Frost Power", src = "eui" },
-    [17537] = { kind = "elixir", slot = "guardian", name = "Elixir of Brute Force", src = "eui" },
-    [17535] = { kind = "elixir", slot = "guardian", name = "Elixir of the Sages", src = "eui" },
-    [673] = { kind = "elixir", slot = "guardian", name = "Elixir of Minor Defense", src = "probe" },
+    [17538] = { kind = "elixir", name = "Elixir of the Mongoose", src = "eui" },
+    [17539] = { kind = "elixir", name = "Greater Arcane Elixir", src = "eui" },
+    [11474] = { kind = "elixir", name = "Elixir of Shadow Power", src = "eui" },
+    [21920] = { kind = "elixir", name = "Elixir of Frost Power", src = "eui" },
+    [17537] = { kind = "elixir", name = "Elixir of Brute Force", src = "eui" },
+    [17535] = { kind = "elixir", name = "Elixir of the Sages", src = "eui" },
+    [673] = { kind = "elixir", name = "Elixir of Minor Defense", src = "probe" },
     [1245244] = { kind = "elixir", name = "Minor Arcane Elixir", src = "probe" },
 
     [1327736] = { kind = "elixir", name = "Elixir of Endless Intellect", src = "dbcache" },
@@ -122,14 +120,14 @@ Auras.CONSUMABLES = {
     [1328032] = { kind = "elixir", name = "Elixir of Endless Mana", src = "dbcache" },
     [1328118] = { kind = "elixir", name = "Elixir of Endless Growth", src = "dbcache" },
 
-    [11334] = { kind = "elixir", slot = "battle", name = "Greater Agility", src = "classic" },
-    [11405] = { kind = "elixir", slot = "battle", name = "Elixir of the Giants", src = "classic" },
-    [26276] = { kind = "elixir", slot = "battle", name = "Greater Firepower", src = "classic" },
-    [11371] = { kind = "elixir", slot = "guardian", name = "Gift of Arthas", src = "classic" },
-    [3593] = { kind = "elixir", slot = "guardian", name = "Elixir of Fortitude", src = "classic" },
-    [11348] = { kind = "elixir", slot = "guardian", name = "Elixir of Superior Defense", src = "classic" },
-    [11396] = { kind = "elixir", slot = "guardian", name = "Greater Intellect", src = "classic" },
-    [24363] = { kind = "elixir", slot = "guardian", name = "Mageblood Potion", src = "classic" },
+    [11334] = { kind = "elixir", name = "Greater Agility", src = "classic" },
+    [11405] = { kind = "elixir", name = "Elixir of the Giants", src = "classic" },
+    [26276] = { kind = "elixir", name = "Greater Firepower", src = "classic" },
+    [11371] = { kind = "elixir", name = "Gift of Arthas", src = "classic" },
+    [3593] = { kind = "elixir", name = "Elixir of Fortitude", src = "classic" },
+    [11348] = { kind = "elixir", name = "Elixir of Superior Defense", src = "classic" },
+    [11396] = { kind = "elixir", name = "Greater Intellect", src = "classic" },
+    [24363] = { kind = "elixir", name = "Mageblood Potion", src = "classic" },
 }
 
 -- Consumables that are not raid preparation: worn, they count for nothing and are never
@@ -212,11 +210,11 @@ Auras.FALLBACK = {
     flaskPrefix = "Flask of ",
     elixirWord = "Elixir",
     names = {
-        ["Gift of Arthas"] = "guardian",
-        ["Greater Agility"] = "battle",
-        ["Greater Intellect"] = "guardian",
-        ["Greater Firepower"] = "battle",
-        ["Greater Armor"] = "guardian",
+        ["Gift of Arthas"] = true,
+        ["Greater Agility"] = true,
+        ["Greater Intellect"] = true,
+        ["Greater Firepower"] = true,
+        ["Greater Armor"] = true,
     },
 }
 
@@ -226,7 +224,7 @@ Auras.FALLBACK = {
 
 --[[
 Returns ids, problems. `ids` maps every listed spell id to what it is:
-    { what = "buff", key }  { what = "blessing", key }  { what = "flask" | "elixir", slot, name }
+    { what = "buff", key }  { what = "blessing", key }  { what = "flask" | "elixir", name }
     { what = "food", name }  { what = "eating" }  { what = "drinking" }
     { what = "ignored", name }
 `problems` lists every id claimed twice, as text. Built from `data` (Auras by default),
@@ -252,7 +250,7 @@ function Auras.Index(data)
         end
     end
     for id, c in pairs(data.CONSUMABLES or {}) do
-        Claim(id, { what = c.kind, slot = c.slot, name = c.name }, c.kind .. " " .. c.name)
+        Claim(id, { what = c.kind, name = c.name }, c.kind .. " " .. c.name)
     end
     for id, f in pairs(data.FOOD or {}) do
         Claim(id, { what = "food", name = f.name }, "food " .. f.name)

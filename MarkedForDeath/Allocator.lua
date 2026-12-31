@@ -13,7 +13,8 @@ Owned by lane A (model).
 
 The icon handed out is always the seat record's own icon (Seats.Resolve keys records by
 icon), so a seat can never be carried by another icon. A reserved seat is never lent to a
-kill target. A mob with a held icon (placed by hand, read back out of combat) keeps it.
+kill target. A rule with an icon of its own gets that icon before anything else is handed
+out. A mob with a held icon (placed by hand, read back out of combat) keeps it.
 
 There is no unit token anywhere in here. A candidate is keyed by a durable identity (a GUID
 when sighted, the rule key when blind); a unit token is at most a hint MarkPlan passes on
@@ -56,13 +57,15 @@ input = {
     lend       = true to lend spare unreserved icons to kill targets
 }
 Returns {
-    list   = { entry, ... } in the order assigned (held, then rank order, then lent)
+    list   = { entry, ... } in the order assigned (own icons, held, then rank order, then lent)
     byKey  = { [key] = entry },  byIcon = { [icon] = entry },
     unmet  = { { key, intent }, ... } crowd control that got no seat of its own, by key
+    taken  = { key, ... } rules whose own icon went to a rule above them
 }
-entry = { key, icon, intent, owner, seat, name, npcID, guid, unit, rank, borrowed, held }
+entry = { key, icon, intent, owner, seat, name, npcID, guid, unit, rank, borrowed, held, fixed }
     owner     the player name for a job with an owner, else nil
     seat      the seat record (nil for a held icon the plan has no seat for)
+    fixed     the icon is the rule's own: intent MANUAL, no seat
     borrowed  the icon was lent: reported as KILL, it carries no crowd control meaning
 Does not change any argument.
 ]]
@@ -73,7 +76,7 @@ function Allocator.Compute(input)
     local held = input.held or {}
 
     local used, counts = {}, {}
-    local list, byKey, byIcon, unmet = {}, {}, {}, {}
+    local list, byKey, byIcon, unmet, taken = {}, {}, {}, {}, {}
 
     local byCandidateKey = {}
     for _, candidate in ipairs(candidates) do
@@ -100,10 +103,36 @@ function Allocator.Compute(input)
         byIcon[icon] = entry
     end
 
-    -- Held icons first: whoever put it there meant that icon on that mob.
+    -- A mob in sight outranks one that walked off; then rank; then key, so a tie is total.
+    local function Before(a, b)
+        local al, bl = a.candidate.lost and 1 or 0, b.candidate.lost and 1 or 0
+        if al ~= bl then return al < bl end
+        local ar, br = a.rule.rank or 0, b.rule.rank or 0
+        if ar ~= br then return ar < br end
+        return tostring(a.candidate.key) < tostring(b.candidate.key)
+    end
+
+    -- A rule's own icon first, over one still held from before the rule was changed.
+    local own = {}
+    for _, candidate in ipairs(candidates) do
+        local rule = rules[candidate.key]
+        if rule and rule.icon and rule.intent ~= "IGNORE" and byCandidateKey[candidate.key] == candidate then
+            own[#own + 1] = { candidate = candidate, rule = rule }
+        end
+    end
+    table.sort(own, Before)
+    for _, entry in ipairs(own) do
+        if used[entry.rule.icon] then
+            taken[#taken + 1] = entry.candidate.key
+        else
+            Record(entry.candidate, entry.rule.icon, "MANUAL", nil, entry.rule, { fixed = true })
+        end
+    end
+
+    -- Then held icons: whoever put it there meant that icon on that mob.
     for _, key in ipairs(Util.SortedKeys(held)) do
         local candidate, icon = byCandidateKey[key], held[key]
-        if candidate and type(icon) == "number" and icon >= 1 and icon <= 8 and not used[icon] then
+        if candidate and not (rules[key] and (rules[key].icon or rules[key].intent == "IGNORE")) and type(icon) == "number" and icon >= 1 and icon <= 8 and not used[icon] then
             local seat, rule = seats.byIcon[icon], rules[key]
             -- A lent icon read back off its mob is still a loan, not the job of the seat it
             -- came from, unless that job is the rule's own and somebody can do it.
@@ -120,19 +149,12 @@ function Allocator.Compute(input)
     local eligible = {}
     for _, candidate in ipairs(candidates) do
         local rule = rules[candidate.key]
-        if rule and rule.intent ~= "IGNORE" and byCandidateKey[candidate.key] == candidate
+        if rule and not rule.icon and rule.intent ~= "IGNORE" and byCandidateKey[candidate.key] == candidate
             and not byKey[candidate.key] then
             eligible[#eligible + 1] = { candidate = candidate, rule = rule }
         end
     end
-    -- A mob in sight outranks one that walked off; then rank; then key, so a tie is total.
-    table.sort(eligible, function(a, b)
-        local al, bl = a.candidate.lost and 1 or 0, b.candidate.lost and 1 or 0
-        if al ~= bl then return al < bl end
-        local ar, br = a.rule.rank or 0, b.rule.rank or 0
-        if ar ~= br then return ar < br end
-        return tostring(a.candidate.key) < tostring(b.candidate.key)
-    end)
+    table.sort(eligible, Before)
 
     local function UnderMax(entry)
         local max = entry.rule.maxCount
@@ -186,7 +208,7 @@ function Allocator.Compute(input)
     end
 
     table.sort(unmet, function(a, b) return tostring(a.key) < tostring(b.key) end)
-    return { list = list, byKey = byKey, byIcon = byIcon, unmet = unmet }
+    return { list = list, byKey = byKey, byIcon = byIcon, unmet = unmet, taken = taken }
 end
 
 --[[

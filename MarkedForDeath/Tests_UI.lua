@@ -97,7 +97,7 @@ T.Case("UI.KeyLabel and FooterText: how instance keys read", function()
     local found = false
     for _, c in ipairs(choices) do if c[1] == "name:Hyjal Summit" then found = c[2] == "Hyjal Summit (not open yet)" end end
     T.True(found, "the Rules picker offers a pending raid by name")
-    local known = { [2981] = { name = "Hyjal Summit" } }
+    local known = { [2981] = { name = "Hyjal Summit", kind = "raid" } }
     T.Eq(UI.KeyLabel("name:hyjal summit", known), "Hyjal Summit (2981)", "a pending key of a now listed raid reads as it")
     choices = ns.UIRules.KeyChoices({ rules = { ["name:Hyjal Summit"] = {} } }, known, {})
     local keys = {}
@@ -225,11 +225,48 @@ local function Order(set)
     return table.concat(out, ",")
 end
 
-T.Case("UIRules.KeyChoices: where I am, the open world, then by name, Anniversary leftovers last", function()
-    local choices = UIRules.KeyChoices({ rules = { ["legacy:Karazhan"] = {}, ["i:36"] = {} } }, NAMES, {})
-    T.Eq(Keys(choices), "here,open,i:36,i:189,legacy:Karazhan", "Deadmines before Scarlet Monastery, leftover last")
-    choices = UIRules.KeyChoices({ rules = { ["legacy:Karazhan"] = {} } }, NAMES, { { name = "Hyjal Summit" } })
-    T.Eq(Keys(choices), "here,open,i:36,i:189,name:Hyjal Summit,legacy:Karazhan", "not open yet after the open ones")
+T.Case("UIRules.KeyChoices: where I am, the open world, raids by name, Anniversary leftovers last; no dungeon", function()
+    local names = {
+        [36] = { name = "Deadmines", kind = "party" }, [2921] = { name = "Unknown Place", kind = "unknown" },
+        [249] = { name = "Onyxia's Lair", kind = "raid" }, [3052] = { name = "Barrow Deeps", kind = "raid" },
+    }
+    local choices = UIRules.KeyChoices({ rules = { ["legacy:Karazhan"] = {}, ["i:36"] = {} } }, names, {})
+    T.Eq(Keys(choices), "here,open,i:3052,i:249,legacy:Karazhan", "raids by name; not a dungeon, even one with rules")
+    choices = UIRules.KeyChoices({ rules = { ["legacy:Karazhan"] = {} } }, names,
+        { { name = "Hyjal Summit", kind = "raid" }, { name = "Some Dungeon", kind = "party" } })
+    T.Eq(Keys(choices), "here,open,i:3052,i:249,name:Hyjal Summit,legacy:Karazhan", "not open yet after the open ones")
+end)
+
+T.Case("UIRules.Apply: a mark of its own and a job replace each other", function()
+    local set = Set({ "A" })
+    UIRules.Apply(set, { ["n:A"] = true }, "intent", "IGNORE")
+    UIRules.Apply(set, { ["n:A"] = true }, "icon", 5)
+    T.Eq(set["n:A"].icon, 5, "marked"); T.Eq(set["n:A"].intent, "KILL", "no longer never marked")
+    T.Eq(select(2, UIRules.Apply(set, { ["n:A"] = true }, "icon", 9)), 1, "no ninth mark")
+    UIRules.Apply(set, { ["n:A"] = true }, "maxCount", 2)
+    T.Eq(set["n:A"].icon, 5, "another change keeps it")
+    UIRules.Apply(set, { ["n:A"] = true }, "intent", "SHEEP")
+    T.Eq(set["n:A"].icon, nil, "a job ends it"); T.Eq(set["n:A"].intent, "SHEEP", "and is taken")
+end)
+
+T.Case("UIRules.Sort: a boss heads its fight, blanks last both ways", function()
+    local function Rows()
+        return {
+            { name = "Ghoul", creature = "Undead" }, { name = "Fungus", fight = "Ancient of Decay", add = true },
+            { name = "Ancient of Decay", boss = true, creature = "Elemental" },
+            { name = "Wisp", likely = true }, { name = "Lady Starsong", boss = true, fight = "Council of Thorns" },
+        }
+    end
+    local function Names(rows)
+        local out = {}
+        for i, row in ipairs(rows) do out[i] = row.name end
+        return table.concat(out, ",")
+    end
+    T.Eq(Names(UIRules.Sort(Rows(), "where", true)), "Ancient of Decay,Fungus,Lady Starsong,Ghoul,Wisp", "by fight")
+    T.Eq(Names(UIRules.Sort(Rows(), "where", false)), "Lady Starsong,Ancient of Decay,Fungus,Ghoul,Wisp", "Z to A")
+    T.Eq(Names(UIRules.Sort(Rows(), "boss", true)), "Ancient of Decay,Lady Starsong,Fungus,Ghoul,Wisp", "by kind")
+    T.Eq(Names(UIRules.Sort(Rows(), "mob", false)), "Wisp,Lady Starsong,Ghoul,Fungus,Ancient of Decay", "by name")
+    T.Eq(Names(UIRules.Sort(Rows(), "creature", true)), "Ancient of Decay,Ghoul,Lady Starsong,Fungus,Wisp", "by type")
 end)
 
 T.Case("UIRules.Items: rank order, yours apart from the group's", function()
@@ -299,6 +336,41 @@ T.Case("UIRules.KnownMobs: likely mobs come after the known ones, marked", funct
     T.Eq(rows[1].likely, true, "Search keeps the mark")
     T.Eq(#UIRules.KnownMobs("i:2999"), #ns.Mobs.ForInstance(2999) + #ns.Mobs.Likely(2999),
         "the shipped data: known mobs plus likely ones")
+end)
+
+T.Case("UIRules.OnePerName: copies of a name are one row, a boss first, types and fights joined", function()
+    local own = { [7] = {
+        [1] = { name = "Sentinel", creature = "Humanoid" },
+        [2] = { name = "Sentinel", creature = "Humanoid", fight = "The Wild King" },
+        [3] = { name = "Druid", creature = "Humanoid", fight = "The Wild King" },
+        [4] = { name = "Druid", creature = "Beast", fight = "The Wild King" },
+        [5] = { name = "Kathris", fight = "Kathris the Haunted" },
+        [6] = { name = "Kathris", boss = true, creature = "Undead", fight = "Kathris the Haunted" },
+    } }
+    local rows = UIRules.KnownMobs("i:7", own, {})
+    T.Eq(Keys(rows, "name"), "Kathris,Druid,Sentinel", "three rows of six npcs")
+    T.Eq(rows[1].boss, true, "the boss copy leads")
+    T.Eq(rows[1].id, 6, "with its npc id")
+    T.Eq(rows[1].add, nil, "a boss is no add")
+    T.Eq(rows[2].creature, "Humanoid, Beast", "both forms' types")
+    T.Eq(rows[2].add, true, "only in a fight: an add")
+    T.Eq(rows[3].add, nil, "also met outside it: not only an add")
+    T.Eq(rows[3].fight, "The Wild King", "the fight still shows")
+    T.Eq(own[7][3].creature, "Humanoid", "the data is not touched")
+    T.Eq(#UIRules.KnownMobs("open", { [7] = own[7], [8] = own[7] }, {}), 6, "per instance when searching all")
+end)
+
+T.Case("UIRules.Search and Pick: a fight's name finds its members, Enter takes the exact name", function()
+    local hyjal = UIRules.KnownMobs("i:2981")
+    T.Eq(Keys(UIRules.Search(hyjal, "council"), "name"),
+        "Baelin Ashleaf,Elder Sendariel,Lady Starsong,Mave Whisperwind,Treant", "the Council of Thorns")
+    T.Eq(UIRules.Search(hyjal, "wild king")[1].name, "Valdrus Blackthorne", "the Wild King by his fight")
+    local rows = UIRules.Search(hyjal, "Huntress")
+    T.True(#rows > 1, "several huntresses")
+    T.Eq(UIRules.Pick(rows, " huntress ").name, "Huntress", "the exact one")
+    T.Eq(UIRules.Pick(rows, "huntr"), nil, "part of several is no pick")
+    T.Eq(UIRules.Pick({ rows[2] }, "x"), rows[2], "a single match")
+    T.Eq(UIRules.Pick({}, "x"), nil, "none")
 end)
 
 T.Case("UIRules.Search: any part of the name in any case, rows already listed say so", function()
@@ -537,6 +609,7 @@ T.Case("Launcher.MenuItems: every entry reaches its action; ticks follow the sta
         act = {
             open = function(key) did[#did + 1] = "open:" .. key end,
             check = function() did[#did + 1] = "check" end,
+            me = function() did[#did + 1] = "me" end,
             float = function() did[#did + 1] = "float" end,
             toggleEnabled = function() did[#did + 1] = "toggle" end,
             minimap = function(on) did[#did + 1] = "minimap:" .. tostring(on) end,
@@ -545,7 +618,7 @@ T.Case("Launcher.MenuItems: every entry reaches its action; ticks follow the sta
     for _, item in ipairs(items) do
         if item.onClick then item.onClick() end
     end
-    T.Eq(table.concat(did, ","), "open:assign,open:roles,open:rules,check,open:settings,float,toggle,minimap:false",
+    T.Eq(table.concat(did, ","), "open:assign,open:roles,open:rules,check,me,open:settings,float,toggle,minimap:false",
         "each entry once, in order")
     local ticks = {}
     for _, item in ipairs(items) do
@@ -691,4 +764,45 @@ T.Case("UIRoster.TeamText and FromFields: the team label, and the team kept thro
     local incoming = Roster.Check({ lootMaster = "A B", teamId = 5 })
     UIRoster.Import(db, { ["10"] = incoming }, function() end)
     T.Eq(db.rosters["10"].teamId, 5, "Import keeps the team")
+end)
+
+T.Case("UIRules.Grouped: rules under their fights, one list on request, only trash on request", function()
+    local set = {}
+    for i, name in ipairs({ "Bandalar, Summit Guardian", "Rotting Keeper", "Ancient of Decay" }) do
+        local rule = ns.Rules.New({ name = name, intent = "KILL", rank = i * 10, from = "me" })
+        set[ns.Rules.Key(rule)] = rule
+    end
+    local groups = ns.MarkButtons.Groups({ rules = set, plan = DefaultPlan() }, ns.Mobs.Sections(2981))
+    local items = UIRules.Items(set, set)
+    local function Show(view)
+        local out = {}
+        for i, row in ipairs(UIRules.Grouped(items, groups, view, "b3337")) do
+            out[i] = row.header and ((row.current and "*" or "#") .. row.section.name) or row.rule.name
+        end
+        return table.concat(out, ",")
+    end
+    T.Eq(Show("fight"), "*Bandalar,Bandalar, Summit Guardian,#Trash before Ancient of Decay,Rotting Keeper,#Ancient of Decay,Ancient of Decay",
+        "by fight")
+    T.Eq(Show("trash"), "#Trash before Ancient of Decay,Rotting Keeper", "trash")
+    T.Eq(Show("order"), "Bandalar, Summit Guardian,Rotting Keeper,Ancient of Decay", "one list")
+    T.Eq(UIRules.Grouped(items, groups, "order")[3].icon, 8, "with the mark it has in its fight")
+end)
+
+T.Case("UIRules.Move: inside a fight a rule passes its neighbour there, whatever lies between", function()
+    local set = {}
+    for i, name in ipairs({ "A", "X", "B" }) do set["n:" .. name:lower()] = { name = name, intent = "KILL", rank = i * 10 } end
+    T.True(UIRules.Move(set, { ["n:b"] = true }, -1, { "n:a", "n:b" }), "moved")
+    T.True(set["n:b"].rank < set["n:x"].rank and set["n:x"].rank < set["n:a"].rank, "B and A changed places, X stayed")
+end)
+
+T.Case("UIRules.FoundGroups: a heading adds its fight, the maybes come last", function()
+    local set = {}
+    local rows = UIRules.Search(UIRules.KnownMobs("i:2981"), "", set)
+    local out = UIRules.FoundGroups(rows, ns.Mobs.Sections(2981))
+    T.True(out[1].header and out[1].name:find("^Trash before") ~= nil, "a heading first")
+    local last
+    for _, row in ipairs(out) do if row.header then last = row.name end end
+    T.Eq(last, "Maybe here, not seen yet", "the maybes")
+    T.Eq(UIRules.AddMany(set, out[1].rows, "KILL"), #out[1].rows, "all of it added")
+    T.Eq(UIRules.AddMany(set, out[1].rows, "KILL"), 0, "once only")
 end)

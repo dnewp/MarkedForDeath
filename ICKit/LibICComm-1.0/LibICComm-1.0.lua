@@ -22,7 +22,7 @@ Pure: Comm.Frame, Comm.Assemble, Comm.Channel, Comm.Result, Comm.Newer.
 local _, kitNS = ...
 if kitNS and kitNS.ICKitSkip then return end
 
-local MAJOR, MINOR = "LibICComm-1.0", 1
+local MAJOR, MINOR = "LibICComm-1.0", 2
 local Comm = LibStub:NewLibrary(MAJOR, MINOR)
 if not Comm then return end
 
@@ -271,10 +271,11 @@ function Sender:Wake()
 end
 
 -- msg: a table with `t`, its type; Send adds `f`, the player's guid, which is how the
--- looped-back copy is known. channel: nil for the whole group (Comm.Channel picks).
+-- looped-back copy is known. channel: nil for the whole group (Comm.Channel picks). ttl:
+-- seconds it may wait to be sent, for a long message; nil for the sender's own.
 -- Returns { action = "send" | "queue" | "refuse", channel, reason }: "send" when every
 -- frame went at once, "queue" when some wait.
-function Sender:Send(msg, channel)
+function Sender:Send(msg, channel, ttl)
     if type(msg) ~= "table" or type(msg.t) ~= "string" then
         return { action = "refuse", reason = "a message needs a type, msg.t" }
     end
@@ -287,7 +288,7 @@ function Sender:Send(msg, channel)
     if not text then return { action = "refuse", channel = channel, reason = err } end
     self.counter = self.counter + 1
     local entry = { msg = msg, channel = channel, frames = Comm.Frame(text, self.counter), next = 1,
-        expires = Now() + self.ttl }
+        expires = Now() + (tonumber(ttl) or self.ttl) }
     self.queue[#self.queue + 1] = entry
     self:Pump()
     for _, waiting in ipairs(self.queue) do

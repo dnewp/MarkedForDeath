@@ -48,7 +48,7 @@ function GuildData.Current()
 end
 
 local function List(v) return type(v) == "table" and v or {} end
-local function Num(v) return type(v) == "number" and v == v and v or nil end
+local function Num(v) return type(v) == "number" and v == v and v ~= math.huge and v or nil end
 local function Table(v) return type(v) == "table" and v or nil end
 -- By name only, the way Inbox.Guild matches: the player's realm is GetRealmName's text and
 -- the site's is typed by hand, so comparing them would lose the guild. The first match wins.

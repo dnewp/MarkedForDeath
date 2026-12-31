@@ -44,7 +44,8 @@ function MarkPlan.Hint(entry)
 end
 
 --[[
-alloc: Allocator.Compute's answer. Returns steps in seat order (Kill 1 = Skull first, then
+alloc: Allocator.Compute's answer. Returns steps with marks of their own first (asked for by
+name, so never the ones cut), then in seat order (Kill 1 = Skull first, then
 the other jobs; every lent icon last, so a loan is the first thing cut from a press that is
 too long, never a sheep somebody is there to hold) and the keys left out because the
 mob has no name a macro can target (an id-only rule, or a name that was secret).
@@ -58,7 +59,8 @@ function MarkPlan.Steps(alloc)
                 icon = entry.icon, iconName = Seats.ICON_NAMES[entry.icon],
                 name = entry.name, guid = entry.guid, unit = MarkPlan.Hint(entry),
                 key = entry.key, intent = entry.intent, owner = entry.owner, borrowed = entry.borrowed,
-                seatLabel = entry.seat and Seats.Label(entry.seat) or nil,
+                fixed = entry.fixed,
+                seatLabel = entry.fixed and "Own mark" or entry.seat and Seats.Label(entry.seat) or nil,
                 ordinal = entry.seat and entry.seat.ordinal or 99,
                 rank = entry.rank or 0,
             }
@@ -67,6 +69,7 @@ function MarkPlan.Steps(alloc)
         end
     end
     table.sort(steps, function(a, b)
+        if (a.fixed == true) ~= (b.fixed == true) then return a.fixed == true end
         if (a.borrowed == true) ~= (b.borrowed == true) then return not a.borrowed end
         local sa = { intent = a.borrowed and "KILL" or a.intent, ordinal = a.ordinal, icon = a.icon }
         local sb = { intent = b.borrowed and "KILL" or b.intent, ordinal = b.ordinal, icon = b.icon }

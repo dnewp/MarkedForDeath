@@ -15,8 +15,12 @@ Pure: the plan turned into macro text
     MarkButtons.RemarkText(steps, words, limit, clearName)   "/click MFDClear" then the pack
     MarkButtons.ClearTargetText(words)        "/tm 0": the fallback clear, target only
     MarkButtons.Plan(input)                   everything a rebuild writes, from the rules
+    MarkButtons.Pages(input)                  the presses it takes to mark every rule
+    MarkButtons.Groups(input, sections)       the rules by raid section, each with its presses
+    MarkButtons.Stops(groups)                 every press of every group in order, to step through
+    MarkButtons.StopIndex(stops, id, sections), StopAfter(stops, sections, encounterID, dead)
     MarkButtons.Marks(plan, rules)            the icon each rule gets, or why it gets none
-    MarkButtons.MarksFor(key, rules)          the same for an instance's seats and this group
+    MarkButtons.GroupsFor(key, rules)         Groups for an instance's seats and this group
     MarkButtons.KeySet(keys)                  saved keys to the override set Secure.Bind takes
     MarkButtons.ParseKeys(rest, keys)         what /mfd keys asks for
     MarkButtons.KeyText(key)                  "CTRL-1" as "Ctrl-1"
@@ -57,8 +61,10 @@ MB.NAMES = {
     clear = "MFDClear",
     remark = "MFDRemark",
     cleartarget = "MFDClearTarget",
+    next = "MFDNextFight",      -- not secure: it only moves to the next fight's marks
 }
 MB.ORDER = { "pack", "clear", "remark", "cleartarget" }
+MB.KEY_ORDER = { "pack", "clear", "remark", "cleartarget", "next" }
 
 -- The keys /mfd keys on binds: the keys the probe's control test pressed (f101e96).
 MB.DEFAULT_KEYS = { pack = "CTRL-1", clear = "CTRL-2", remark = "CTRL-3", cleartarget = "CTRL-4" }
@@ -68,6 +74,7 @@ MB.LABELS = {
     clear = "Clear all",
     remark = "Re-mark",
     cleartarget = "Clear target",
+    next = "Next fight",
 }
 
 local ENGLISH = { mark = "/tm", exact = "/targetexact", click = "/click", drop = MarkPlan.DROP }
@@ -162,13 +169,14 @@ press. Returns {
     dropped     steps that did not fit
     nameless    rule keys with no name a macro can target
     unmet       crowd control rules that got no seat (Allocator)
+    taken       rule keys whose own mark a rule above them has
     pack, remark, cleartarget   the three macro texts
     fingerprint MarkPlan.Fingerprint(steps)
 }
 ]]
 function MB.Plan(input)
     input = input or {}
-    local out = { steps = {}, dropped = {}, nameless = {}, unmet = {} }
+    local out = { steps = {}, dropped = {}, nameless = {}, unmet = {}, taken = {} }
     if input.enabled == false then
         out.pack, out.remark, out.cleartarget = "", "", ""
         out.fingerprint = "off"
@@ -180,11 +188,160 @@ function MB.Plan(input)
     for _, key in ipairs(alloc.skipped or {}) do nameless[#nameless + 1] = key end
     local text, kept, dropped = MB.PackText(steps, input.words, input.limit)
     out.steps, out.dropped, out.nameless, out.unmet = kept, dropped, nameless, alloc.unmet or {}
+    out.taken = alloc.taken or {}
     out.pack = text
     out.remark = MB.RemarkText(kept, input.words, input.limit)
     out.cleartarget = MB.ClearTargetText(input.words)
     out.fingerprint = MarkPlan.Fingerprint(kept)
     return out
+end
+
+--[[
+input: as Plan's. Every press it takes to mark all of input.rules: { pages = { plan, ... },
+steps, nameless, unmet, taken, lost }, each page shaped like Plan's answer and holding what one
+macro can (about five names). The icons run on from press to press; when the seats are spent
+they start again from Skull, so a long list never runs out. lost: steps too long for any press.
+]]
+function MB.Pages(input)
+    input = input or {}
+    local out = { pages = {}, steps = {}, nameless = {}, unmet = {}, taken = {}, lost = {} }
+    if input.enabled == false then return out end
+    local seats = Seats.Resolve(input.plan or {}, input.members or {})
+    local left = {}
+    for key, rule in pairs(input.rules or {}) do left[key] = rule end
+    local first = true
+    while true do
+        local alloc = Allocator.Blind(left, seats, { lend = true, held = input.held })
+        local steps, nameless = MarkPlan.Steps(alloc)
+        if first then
+            for _, key in ipairs(alloc.skipped or {}) do nameless[#nameless + 1] = key end
+            out.nameless, first = nameless, false
+        end
+        out.unmet, out.taken = alloc.unmet or {}, alloc.taken or {}
+        while #steps > 0 do
+            local text, kept, dropped = MB.PackText(steps, input.words, input.limit)
+            if #kept == 0 then
+                for _, step in ipairs(steps) do out.lost[#out.lost + 1] = step end
+                break
+            end
+            out.pages[#out.pages + 1] = {
+                steps = kept, dropped = {}, nameless = {}, unmet = {}, taken = {}, pack = text,
+                remark = MB.RemarkText(kept, input.words, input.limit),
+                cleartarget = MB.ClearTargetText(input.words), fingerprint = MarkPlan.Fingerprint(kept),
+            }
+            for _, step in ipairs(kept) do out.steps[#out.steps + 1] = step end
+            steps = dropped
+        end
+        if #alloc.list == 0 then break end
+        for _, entry in ipairs(alloc.list) do left[entry.key] = nil end
+    end
+    return out
+end
+
+--[[
+sections: Mobs.Sections' answer, or nil for a place without them. Returns the rules by
+section, in the order the raid meets them, leaving out sections with no rule: { { section (nil
+without sections), keys = rule keys in rank order, presses = Pages' answer, marks = Marks' }, ... }.
+A rule is in every section its mob is in, so the marks start again for each fight.
+]]
+function MB.Groups(input, sections)
+    local _, ranked = Rules.Ranked(input.rules or {})
+    local groups = {}
+    local function Group(section, entries)
+        if #entries == 0 then return end
+        local set, keys = {}, {}
+        for i, entry in ipairs(entries) do set[entry.key], keys[i] = entry.rule, entry.key end
+        local one = {}
+        for k, v in pairs(input) do one[k] = v end
+        one.rules = set
+        local presses = MB.Pages(one)
+        local marks = MB.Marks({ steps = presses.steps, dropped = presses.lost, nameless = presses.nameless,
+            unmet = presses.unmet, taken = presses.taken }, set)
+        for i, page in ipairs(presses.pages) do
+            for _, step in ipairs(page.steps) do
+                if marks[step.key] then marks[step.key].press = i end
+            end
+        end
+        groups[#groups + 1] = { section = section, keys = keys, presses = presses, marks = marks }
+    end
+    if not sections then
+        Group(nil, ranked)
+        return groups
+    end
+    local placed = {}
+    for _, section in ipairs(sections) do
+        local entries = {}
+        for _, entry in ipairs(ranked) do
+            local inside = ns.Mobs.InSection(section, entry.rule.npcID, entry.rule.name)
+            if inside or (section.kind == "other" and not placed[entry.key]) then
+                entries[#entries + 1] = entry
+                placed[entry.key] = true
+            end
+        end
+        Group(section, entries)
+    end
+    return groups
+end
+
+-- { { id, name, kind, encounter, page, pages, plan }, ... }: one per press, in order.
+function MB.Stops(groups)
+    local stops = {}
+    for _, group in ipairs(groups or {}) do
+        local section = group.section or { id = "all", name = "All rules here" }
+        for i, page in ipairs(group.presses.pages) do
+            stops[#stops + 1] = { id = section.id .. ":" .. i, name = section.name, kind = section.kind,
+                encounter = section.encounter, page = i, pages = #group.presses.pages, plan = page }
+        end
+    end
+    return stops
+end
+
+-- Where id is in stops; its section's first press when that press is gone; when the section has
+-- none left, the next section that has (sections: the raid's, in order); else 1 (nil when there
+-- is no stop at all).
+function MB.StopIndex(stops, id, sections)
+    local section = type(id) == "string" and id:match("^(.-):")
+    local near
+    for i, stop in ipairs(stops) do
+        if stop.id == id then return i end
+        if section and not near and stop.id:match("^(.-):") == section then near = i end
+    end
+    if near or not stops[1] then return near end
+    local place = {}
+    for i, one in ipairs(sections or {}) do place[one.id] = i end
+    if not place[section] then return 1 end
+    for i, stop in ipairs(stops) do
+        if (place[stop.id:match("^(.-):")] or 0) > place[section] then return i end
+    end
+    return #stops
+end
+
+-- The id of the first stop past a boss just killed, passing over bosses already dead and the
+-- trash before them; when none follows, the first one left anywhere, as wings are done in any
+-- order; nil when nothing with marks is left. sections: the raid's, in order. dead:
+-- { [encounterID] = true }, or nil.
+function MB.StopAfter(stops, sections, encounterID, dead)
+    local place, killed = {}, nil
+    for i, section in ipairs(sections or {}) do
+        if section.encounter ~= encounterID and not (dead and dead[section.encounter]) then place[section.id] = i end
+        if section.kind == "boss" and section.encounter == encounterID then killed = i end
+    end
+    if not killed then return nil end
+    local left
+    for _, stop in ipairs(stops) do
+        local at = place[stop.id:match("^(.-):")]
+        if at and stop.kind ~= "other" then
+            if at > killed then return stop.id end
+            left = left or stop.id
+        end
+    end
+    return left
+end
+
+-- "Council of Thorns", with "(2 of 3)" when it takes several presses.
+function MB.StopText(stop)
+    if not stop then return "No marks here" end
+    return stop.name .. (stop.pages > 1 and string.format(" (%d of %d)", stop.page, stop.pages) or "")
 end
 
 -- plan: MB.Plan's answer for `rules`. Returns { [ruleKey] = { icon } or { why } }, why being
@@ -195,6 +352,7 @@ function MB.Marks(plan, rules)
     for _, step in ipairs(plan.steps or {}) do out[step.key] = { icon = step.icon } end
     for _, step in ipairs(plan.dropped or {}) do Why(step.key, "the list is too long for one press") end
     for _, key in ipairs(plan.nameless or {}) do Why(key, "it has no name to target, only an npc id") end
+    for _, key in ipairs(plan.taken or {}) do Why(key, "a mob above it has the same mark") end
     for _, unmet in ipairs(plan.unmet or {}) do Why(unmet.key, "nobody here has a free seat for that job") end
     for key, rule in pairs(rules or {}) do
         if rule.intent == "IGNORE" then out[key] = nil else Why(key, "there is no icon left for it") end
@@ -218,7 +376,7 @@ end
 -- A key named twice goes to the first kind in button order.
 function MB.KeySet(keys)
     local set = {}
-    for _, kind in ipairs(MB.ORDER) do
+    for _, kind in ipairs(MB.KEY_ORDER) do
         local key = type(keys) == "table" and keys[kind] or nil
         if type(key) == "string" and key ~= "" and set[key] == nil then set[key] = MB.NAMES[kind] end
     end
@@ -230,6 +388,7 @@ local KIND_WORDS = {
     clear = "clear", clearall = "clear",
     remark = "remark",
     cleartarget = "cleartarget", target = "cleartarget",
+    next = "next",
 }
 
 --[[
@@ -244,8 +403,11 @@ function MB.ParseKeys(rest, keys)
     if rest == "" then return { action = "show" } end
     local lower = rest:lower()
     if lower == "on" then
-        local copy = {}
-        for kind, key in pairs(MB.DEFAULT_KEYS) do copy[kind] = key end
+        local copy = { next = type(keys) == "table" and keys.next or nil }
+        for kind, key in pairs(MB.DEFAULT_KEYS) do
+            copy[kind] = key
+            if copy.next == key then copy.next = nil end
+        end
         return { action = "set", keys = copy, text = "keys bound: Ctrl-1 Mark pack, Ctrl-2 Clear all, Ctrl-3 Re-mark, "
             .. "Ctrl-4 Clear target." }
     end
@@ -456,6 +618,7 @@ local wanted = {}       -- kind -> { text, steps }: the newest text asked for
 local written = {}      -- kind -> steps the button runs now (set when the macro is applied)
 local plan              -- MB.Plan's answer, the newest
 local planKey           -- the instance key it was worked out for
+local stops, stopAt = {}, nil   -- MB.Stops for planKey, and the one the buttons hold
 local led = Ledger.New()
 local built = false
 local listeners = {}    -- key -> fn(): told after a rebuild, a write, a press or a settle
@@ -536,25 +699,114 @@ local function Input()
         rules = rules,
         plan = (Seats.PlanFor(ns.db, key)),
         members = roster and roster.members or {},
-        held = Ledger.Held(led),
         words = Secure.Words(),
     }
 end
 
+local function SectionsFor(key)
+    return ns.Mobs.Sections(ns.Instances.IdFromKey(key))
+end
+
 -- For the Rules tab, which may show an instance the player is not in. Worked out as if the
 -- addon were on, and without the icons already on mobs: it is about the rules, not the pull.
-function MB.MarksFor(key, rules)
+function MB.GroupsFor(key, rules)
     local roster = ns.UI and ns.UI.Roster and ns.UI.Roster() or nil
-    return MB.Marks(MB.Plan({
+    return MB.Groups({
         rules = rules, plan = (Seats.PlanFor(ns.db, key)), members = roster and roster.members or {},
         words = Secure.Words(),
-    }), rules)
+    }, SectionsFor(key))
+end
+
+local STOP_KEPT = 12 * 3600   -- seconds: a stop from an earlier raid night is not where this one is
+
+-- cdb.markStops: { [instance key] = { id, at } }.
+local function StopSaved(key)
+    local cdb = ns.cdb
+    if not cdb then return nil end
+    local saved = type(cdb.markStops) == "table" and cdb.markStops[key]
+    if type(saved) ~= "table" or type(saved.at) ~= "number" or time() - saved.at > STOP_KEPT then return nil end
+    return saved.id
+end
+
+-- Sets plan, planKey, stops and stopAt from what is true now. Icons already on mobs are left
+-- out of it: they stay after a mob dies, and would push the next pull's Skull onto another icon.
+local function Work()
+    local key, input = Input()
+    local sections = SectionsFor(key)
+    stops = input.enabled and MB.Stops(MB.Groups(input, sections)) or {}
+    stopAt = MB.StopIndex(stops, StopSaved(key), sections)
+    input.rules = {}
+    plan, planKey = stopAt and stops[stopAt].plan or MB.Plan(input), key
+end
+
+-- The stop the buttons hold (nil when there is none), its place and how many there are.
+function MB.Stop()
+    return stopAt and stops[stopAt] or nil, stopAt or 0, #stops
+end
+
+-- Which stop is saved for an instance the player may not be in, as Stop().id.
+function MB.StopIdFor(key, groups)
+    local list = MB.Stops(groups)
+    local at = MB.StopIndex(list, StopSaved(key), SectionsFor(key))
+    return at and list[at].id or nil
+end
+
+-- Puts the marks of a stop on the buttons (in combat, when it ends).
+function MB.SetStop(key, id)
+    if not ns.cdb then return end
+    if type(ns.cdb.markStops) ~= "table" then ns.cdb.markStops = {} end
+    ns.cdb.markStops[key] = { id = id, at = time() }
+    MB.Rebuild("fight")
+end
+
+-- Says which fight Mark pack is on, and whether that waits for combat to end.
+function MB.SayStop()
+    ns.Print("Mark pack is on " .. MB.StopText((MB.Stop())) .. (MB.Stale("pack") and " when combat ends." or "."))
+end
+
+-- dir: 1 or -1. Returns the stop now held; the ends do not wrap.
+function MB.StepStop(dir)
+    if #stops == 0 or not planKey then return nil end
+    local to = math.max(1, math.min(#stops, (stopAt or 1) + dir))
+    MB.SetStop(planKey, stops[to].id)
+    return stops[to]
+end
+
+-- A boss died: its marks are done with, so the buttons move on to what comes next.
+local function OnEncounterEnd(_, encounterID, _, _, _, success)
+    encounterID, success = Restrict.Readable(encounterID), Restrict.Readable(success)
+    if type(encounterID) ~= "number" or (success ~= 1 and success ~= true) or not planKey or not ns.cdb then return end
+    -- cdb.markKills: { [instance key] = { [encounter id] = time } }, as old as a stop may be.
+    if type(ns.cdb.markKills) ~= "table" then ns.cdb.markKills = {} end
+    if type(ns.cdb.markKills[planKey]) ~= "table" then ns.cdb.markKills[planKey] = {} end
+    local kills, dead = ns.cdb.markKills[planKey], {}
+    kills[encounterID] = time()
+    for id, at in pairs(kills) do
+        if type(at) == "number" and time() - at <= STOP_KEPT then dead[id] = true else kills[id] = nil end
+    end
+    local id = MB.StopAfter(stops, SectionsFor(planKey), encounterID, dead)
+    if not id then return end
+    MB.SetStop(planKey, id)
+    MB.SayStop()
+end
+
+-- The Raid Lead moved to another fight: go there too, so everyone's press marks the same mobs.
+-- A step made here afterwards stands until the lead moves again.
+local followed            -- the digest of the lead's plan last followed
+local function FollowLead()
+    local lead = ns.Lead and ns.Lead.IsMe and ns.Lead.IsMe()
+    local pub = planKey and ns.Comms.Published(planKey)
+    if lead ~= false or not pub or not pub.stop or pub.hash == followed then return end
+    followed = pub.hash
+    local now = MB.Stop()
+    if not now or now.id ~= pub.stop then MB.SetStop(planKey, pub.stop) end
 end
 
 -- The Raid Lead sends what Mark pack holds, so every panel in the raid agrees.
 local function Publish()
     if not (ns.Comms and ns.Comms.PublishPlan) or not written.pack or not planKey then return end
-    pcall(ns.Comms.PublishPlan, planKey, written.pack)
+    local stop = MB.Stop()
+    pcall(ns.Comms.PublishPlan, planKey, written.pack, stop and stop.id)
 end
 
 -- A button's macro has been written, now or when combat ended. What it runs is what was
@@ -574,6 +826,7 @@ local function Write(kind, text, steps)
     if not b then return end
     if Secure.Macro(b) == text and not Secure.Pending(b) then
         written[kind] = steps
+        if kind == "pack" then Publish() end   -- the same names can be another fight's
         return
     end
     Secure.SetMacro(b, text)
@@ -588,8 +841,7 @@ for the debug line.
 function MB.Rebuild(why)
     if IC_HEADLESS or not ns.db then return end
     if ns.UI and ns.UI.ReadRoster and not Restrict.InCombat() then ns.UI.ReadRoster() end
-    local key, input = Input()
-    plan, planKey = MB.Plan(input), key
+    Work()
     Write("pack", plan.pack, plan.steps)
     Write("remark", plan.remark, plan.steps)
     Write("cleartarget", plan.cleartarget, {})
@@ -647,8 +899,7 @@ function MB.Build(parent, owner)
     pendingParent, keyOwner = parent, owner or parent
     local locked, why = Secure.Locked()
     if locked then return false, why end
-    local key, input = Input()
-    plan, planKey = MB.Plan(input), key
+    Work()
     local texts = { pack = plan.pack, remark = plan.remark, cleartarget = plan.cleartarget }
     local stepsFor = { pack = plan.steps, remark = plan.steps, cleartarget = {} }
     local problems = {}
@@ -695,8 +946,8 @@ local function SourceText()
         return "What Mark pack holds. The plan changed in combat: the new one is written when combat ends."
     end
     local key = MB.KeyLabel("pack")
-    local text = "What Mark pack will place" .. (key and (" (" .. key .. ").") or ": bind a key, /mfd keys on.")
-    if plan and #plan.dropped > 0 then text = text .. " " .. #plan.dropped .. " more did not fit." end
+    local text = "Mark pack, " .. MB.StopText((MB.Stop())) .. (key and (" (" .. key .. ").") or ": bind a key, /mfd keys on.")
+    if #stops > 1 then text = text .. " " .. stopAt .. " of " .. #stops .. ": the arrows on the bar change it." end
     return text
 end
 
@@ -723,11 +974,11 @@ local function PrintMark()
     if #steps == 0 then
         ns.Print("Mark pack holds nothing here: no named rules for " .. tostring(planKey or Here()) .. ".")
     else
-        ns.Print("Mark pack holds, in press order:")
+        ns.Print("Mark pack holds " .. MB.StopText((MB.Stop())) .. ", in press order:")
         for _, line in ipairs(ns.DebugWhy.PlanLines(steps)) do ns.Print("  " .. line) end
     end
     if MB.Stale("pack") then ns.Print(AMBER .. "stale:|r a newer plan is written when combat ends.") end
-    for _, kind in ipairs(MB.ORDER) do
+    for _, kind in ipairs(MB.KEY_ORDER) do
         local shown = {}
         for i, key in ipairs(MB.KeysFor(kind)) do shown[i] = MB.KeyText(key) end
         ns.Print(MB.LABELS[kind] .. ": " .. (#shown > 0 and table.concat(shown, ", ") or (AMBER .. "no key|r")))
@@ -769,11 +1020,19 @@ ns.AddCommand("keys", "keys for the marking buttons: on (Ctrl-1 to Ctrl-4), off,
             Tell()
             return
         end
-        for _, kind in ipairs(MB.ORDER) do
+        for _, kind in ipairs(MB.KEY_ORDER) do
             ns.Print(MB.LABELS[kind] .. ": " .. (MB.KeyLabel(kind) or (AMBER .. "no key|r")))
         end
         ns.Print("/mfd keys on binds Ctrl-1 to Ctrl-4; Key Bindings > AddOns > Marked For Death sets your own.")
     end, "keys [on|off|<button> <key>]")
+
+local function Step(dir)
+    return function()
+        if MB.StepStop(dir) then MB.SayStop() else ns.Print("no rules with marks here to step through.") end
+    end
+end
+ns.AddCommand("next", "puts the next fight's marks on Mark pack", Step(1))
+ns.AddCommand("back", "puts the fight before's marks on Mark pack", Step(-1))
 
 --------------------------------------------------------------------------------
 -- Events
@@ -791,6 +1050,10 @@ end
 ns.OnReady("markbuttons", function()
     if IC_HEADLESS then return end
     ns.Events.On("RAID_TARGET_UPDATE", "markbuttons", OnRaidTarget)
+    ns.Events.On("ENCOUNTER_END", "markbuttons", OnEncounterEnd)
+    -- What the Next fight key clicks; the bar has its own buttons.
+    local nextButton = CreateFrame("Button", MB.NAMES.next, UIParent)
+    nextButton:SetScript("OnClick", function() MB.StepStop(1) end)
     for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
         ns.Events.On(event, "markbuttons", function() MB.RebuildSoon(event) end)
     end
@@ -801,6 +1064,7 @@ ns.OnReady("markbuttons", function()
     end
     if ns.Comms and ns.Comms.Listen then
         ns.Comms.Listen("markbuttons", function(kind)
+            if kind == "plan" then FollowLead() end
             if kind == "rules" or kind == "lead" then MB.RebuildSoon("comms " .. tostring(kind)) end
         end)
     end

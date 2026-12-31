@@ -35,18 +35,17 @@ are grey. Comms tells the check when either changes (ns.Comms.Listen); a ready c
 ns.RaidCheck = ns.RaidCheck or {}
 local RC = ns.RaidCheck
 local Model = ns.RaidCheckModel
+local OwnRead = ns.OwnRead
 local Auras = ns.Auras
 
 local Restrict = LibStub("LibICRestrict-1.0")
 local Group = LibStub("LibICGroup-1.0")
 
 local KEY = "raidcheck"            -- this module's key on the shared event frame
-local MAX_AURAS = 40               -- helpful aura slots read per member
 local SETTLE = 0.5                 -- seconds: a burst of UNIT_AURA reads once
 local READY_LIVE = 120             -- seconds the live events stay on after a ready check
 local CALLOUT_GAP = 10             -- seconds between two callouts
 
-local Readable = Restrict.Readable
 
 local snapshot
 local listeners = {}
@@ -70,59 +69,8 @@ local function Settings()
 end
 
 --------------------------------------------------------------------------------
--- Reads
+-- Reads (the client's side of them is OwnRead.lua)
 --------------------------------------------------------------------------------
-
--- What MayRead needs, from the client now.
-local function Facts()
-    local secrets = C_Secrets
-    local aurasSecret = false
-    if secrets then aurasSecret = Readable(Ask(secrets.ShouldAurasBeSecret)) end
-    return {
-        lockdown = Ask(InCombatLockdown) == true,
-        combat = Restrict.Active("Combat") == true,
-        aurasSecret = aurasSecret,
-    }
-end
-
--- Seconds since an aura went on, from its duration and end time, or nil.
-function RC.Elapsed(duration, ends, now)
-    if type(duration) ~= "number" or type(ends) ~= "number" or duration <= 0 then return nil end
-    return duration - (ends - now)
-end
-
--- One member's helpful auras as { id, name, icon, elapsed } (secret = true when the id is hidden),
--- or nil when nothing could be read.
-local function ReadUnit(unit)
-    local api = C_UnitAuras
-    if not api or type(unit) ~= "string" then return nil end
-    local list = {}
-    for i = 1, MAX_AURAS do
-        local ok, data = pcall(api.GetAuraDataByIndex, unit, i, "HELPFUL")
-        -- A throw is the client hiding auras: everything so far is not the whole answer.
-        if not ok then return nil end
-        if type(data) ~= "table" then break end
-        local id = Readable(data.spellId)
-        if type(id) == "number" then
-            list[#list + 1] = {
-                id = id, name = Readable(data.name), icon = Readable(data.icon),
-                elapsed = RC.Elapsed(Readable(data.duration), Readable(data.expirationTime), GetTime()),
-            }
-        else
-            list[#list + 1] = { secret = true }
-        end
-    end
-    return list
-end
-
-local function OwnDurability()
-    local slots = {}
-    for _, slot in ipairs(Model.DURABILITY_SLOTS) do
-        local cur, max = Ask(GetInventoryItemDurability, slot)
-        slots[#slots + 1] = { cur = Readable(cur), max = Readable(max) }
-    end
-    return Model.Durability(slots)
-end
 
 -- A table from lane F's Comms (Durability or Versions), or an empty one while it is not
 -- there or fails.
@@ -174,7 +122,7 @@ snapshot and notes why on it, so the grid can say "held: in combat".
 ]]
 function RC.Scan(reason)
     if not ns.db then return false, "the saved settings are not in hand yet" end
-    local ok, why = Model.MayRead(Facts())
+    local ok, why = Model.MayRead(OwnRead.Facts())
     if not ok then
         if snapshot then snapshot.held = why end
         Notify()
@@ -190,7 +138,7 @@ function RC.Scan(reason)
         local key = m.guid or m.name
         if key then
             local auras = nil
-            if m.online ~= false and m.unit then auras = ReadUnit(m.unit) end
+            if m.online ~= false and m.unit then auras = OwnRead.Auras(m.unit) end
             states[key] = Model.Classify(auras, Auras.Lookup(), Auras)
             local extra = {}
             local dur = Heard(durability, m)
@@ -199,7 +147,7 @@ function RC.Scan(reason)
             if ver then extra.version = ver.version end
             if m.isMe then
                 extra.version = ns.VERSION
-                extra.durability, extra.broken = OwnDurability()
+                extra.durability, extra.broken = OwnRead.Durability()
             end
             extras[key] = extra
         end
@@ -390,12 +338,12 @@ local function Callout()
 end
 
 local function OwnAuras()
-    local ok, why = Model.MayRead(Facts())
+    local ok, why = Model.MayRead(OwnRead.Facts())
     if not ok then
         ns.Printf("|cffff4444your auras cannot be read now:|r %s.", why)
         return
     end
-    local auras = ReadUnit("player")
+    local auras = OwnRead.Auras("player")
     local state = Model.Classify(auras, Auras.Lookup(), Auras)
     if not state.readable then
         ns.Printf("nothing read: %s.", tostring(state.why))

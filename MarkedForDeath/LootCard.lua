@@ -45,7 +45,7 @@ local LootCard = ns.LootCard
 local type, ipairs, floor = type, ipairs, math.floor
 local ANSWER = { BIS = 3, MS = 2, OS = 1 }
 
-local function Num(v) return type(v) == "number" and v == v and v or nil end
+local function Num(v) return type(v) == "number" and v == v and v ~= math.huge and v or nil end
 
 function LootCard.Upgrade(newIlvl, oldIlvl, hasOld)
     newIlvl, oldIlvl = Num(newIlvl), Num(oldIlvl)

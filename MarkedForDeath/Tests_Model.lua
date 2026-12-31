@@ -379,6 +379,27 @@ T.Case("Rules.AdoptPending: the pending set moves under the real key, rules alre
     T.Eq(ns.RuleAdopt.FollowPicker({}, "Onyxia's Lair"), false, "no saved window, nothing to do")
 end)
 
+T.Case("Rules.FixNames: a retired boss name becomes its npcs' names, in place, once", function()
+    local set = Set({ { "Trash", "KILL", 10 }, { "Council of Thorns", "SHEEP", 20 }, { "Lady Starsong", "KILL", 30 },
+        { "Bandalar", "KILL", 40 } })
+    local byKey = { ["i:2981"] = set, ["i:249"] = Set({ { "Bandalar", "KILL", 10 } }) }
+    T.Eq(Rules.FixNames(byKey, ns.Mobs.renamed, ns.Mobs.Name), 2, "two rules")
+    local names = {}
+    for _, rule in ipairs((Rules.Ranked(byKey["i:2981"]))) do names[#names + 1] = rule.name .. "=" .. rule.intent end
+    T.Eq(table.concat(names, "; "), "Trash=KILL; Elder Sendariel=SHEEP; Baelin Ashleaf=SHEEP; "
+        .. "Mave Whisperwind=SHEEP; Lady Starsong=KILL; Bandalar, Summit Guardian=KILL",
+        "each member in the fight's place, her own rule kept")
+    T.Eq(byKey["i:2981"]["n:Bandalar, Summit Guardian"].npcID, 249790, "with the npc id")
+    T.True(byKey["i:249"]["n:Bandalar"] ~= nil, "another instance is left alone")
+    T.Eq(Rules.FixNames(byKey, ns.Mobs.renamed, ns.Mobs.Name), 0, "nothing the second time")
+    local byID = { ["i:2981"] = Set({ { "council of thorns", "KILL", 10 } }) }
+    byID["i:2981"]["id:250083"] = Rules.New({ npcID = 250083, intent = "SHEEP", rank = 20 })
+    T.Eq(Rules.FixNames(byID, ns.Mobs.renamed, ns.Mobs.Name), 1, "in any case")
+    T.Eq(byID["i:2981"]["n:Lady Starsong"], nil, "a rule by npc id keeps its npc")
+    T.Eq(Rules.Match(byID["i:2981"], { npcID = 250083 }).intent, "SHEEP", "with its own job")
+    T.Eq(Rules.FixNames(nil, ns.Mobs.renamed, ns.Mobs.Name), 0, "no rules")
+end)
+
 T.Case("RuleAdopt.AdoptKnown: a pending set of an instance that now has an id is filed at once", function()
     local list = { [249] = { name = "Onyxia's Lair", kind = "raid", size = 40 },
         [2981] = { name = "Hyjal Summit", kind = "raid", size = 20 } }
@@ -796,4 +817,34 @@ T.Case("Log: small ring, ages, describe, args", function()
     T.Eq(count, 5, "count")
     T.Eq(kind, "death", "kind")
     T.Eq((Log.ParseArgs("")), 15, "default count")
+end)
+
+--------------------------------------------------------------------------------
+-- A mark of a mob's own
+--------------------------------------------------------------------------------
+
+T.Case("Own mark: the mob gets it, the seats work round it, and it is never the step cut", function()
+    local function Rule(name, rank, intent, icon)
+        return Rules.New({ name = name, rank = rank, intent = intent, icon = icon })
+    end
+    local set = { ["n:A"] = Rule("A", 10, "KILL"), ["n:B"] = Rule("B", 20, "KILL"),
+        ["n:C"] = Rule("C", 30, "KILL", 8), ["n:D"] = Rule("D", 40, "KILL", 8) }
+    local plan = { [8] = { intent = "KILL", ordinal = 1 }, [7] = { intent = "KILL", ordinal = 2 },
+        [6] = { intent = "KILL", ordinal = 3 } }
+    local mb = ns.MarkButtons.Plan({ rules = set, plan = plan, members = {}, held = { ["n:A"] = 8, ["n:C"] = 6 } })
+    local marks = ns.MarkButtons.Marks(mb, set)
+    T.Eq(marks["n:C"].icon, 8, "its own mark, over what was held")
+    T.Eq(marks["n:A"].icon, 7, "the next kill seat for the first kill")
+    T.Eq(marks["n:B"].icon, 6, "and the one after")
+    T.Eq(marks["n:D"].icon, nil, "one mob to a mark"); T.True(marks["n:D"].why:find("same mark", 1, true), "and why")
+    T.Eq(mb.steps[1].key, "n:C", "first in the press"); T.Eq(mb.steps[1].seatLabel, "Own mark", "labelled")
+end)
+
+T.Case("Own mark: checked, pasted and shared", function()
+    T.Eq(Rules.New({ name = "A", icon = 9 }), nil, "no ninth mark")
+    T.Eq(Rules.New({ name = "A", icon = 1, intent = "IGNORE" }), nil, "not with never mark")
+    local pasted = Rules.ParseBulk("A = Moon\nB = sheep")
+    T.Eq(pasted[1].icon, 5, "a mark by name"); T.Eq(pasted[2].icon, nil, "a job is a job")
+    local back = Rules.FromJSON(Rules.ToJSON({ ["i:2981"] = { ["n:A"] = pasted[1] } }))
+    T.Eq(back["i:2981"]["n:A"].icon, 5, "kept in a shared file")
 end)

@@ -28,7 +28,7 @@ chat frame.
 local _, kitNS = ...
 if kitNS and kitNS.ICKitSkip then return end
 
-local MAJOR, MINOR = "LibICConsole-1.0", 1
+local MAJOR, MINOR = "LibICConsole-1.0", 2
 local Console = LibStub:NewLibrary(MAJOR, MINOR)
 if not Console then return end
 
@@ -70,12 +70,14 @@ function Console.Parse(input)
     return (cmd or ""):lower(), rest or ""
 end
 
--- Pure. One line per help row: the command in gold, then what it does.
+-- Pure. One line per help row: the command in gold, then what it does. A | is doubled, or the
+-- chat frame reads "|hide" and "|reset" as its own codes and eats their first letters.
 function Console.HelpLines(slash, rows)
     local lines = {}
+    local function Plain(text) return (tostring(text or ""):gsub("|", "||")) end
     for _, row in ipairs(rows or {}) do
         lines[#lines + 1] = string.format("  |cffffcc00%s%s|r  %s",
-            slash, row[1] ~= "" and (" " .. row[1]) or "", row[2])
+            slash, row[1] ~= "" and (" " .. Plain(row[1])) or "", Plain(row[2]))
     end
     return lines
 end

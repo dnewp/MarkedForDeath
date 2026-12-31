@@ -147,13 +147,13 @@ function Deaths.Fight(encounterID, eventName, lookup)
     return { boss = true, encounterID = id, name = name or "an unknown boss" }
 end
 
--- The bosses the deaths tab lists: every encounter in the instance list (Data_Instances'
--- shape: [instanceID] = { name, encounters = { [encounterID] = boss } }), sorted by
+-- The bosses the deaths tab lists: every raid encounter in the instance list (Data_Instances'
+-- shape: [instanceID] = { name, kind, encounters = { [encounterID] = boss } }), sorted by
 -- instance then boss. Returns { { encounterID, boss, instance }, ... }.
 function Deaths.BossRows(list)
     local rows = {}
     for instanceID, entry in pairs(list or {}) do
-        if type(entry) == "table" and type(entry.encounters) == "table" then
+        if type(entry) == "table" and entry.kind == "raid" and type(entry.encounters) == "table" then
             local instance = entry.name or ("instance " .. tostring(instanceID))
             for encounterID, boss in pairs(entry.encounters) do
                 rows[#rows + 1] = { encounterID = encounterID, boss = tostring(boss), instance = instance }

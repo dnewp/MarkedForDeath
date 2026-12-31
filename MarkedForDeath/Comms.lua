@@ -35,12 +35,13 @@ Public, for other lanes:
     ns.Comms.Me()                   the player's full name, as the merge's sources name it
     ns.Comms.ActiveRules(key)       merged rule set for an instance key, and { [ruleKey] = owner }
     ns.Comms.RulesChanged()         call after editing the saved rules; re-advertises them
-    ns.Comms.PublishPlan(key, steps)  the Raid Lead sends MarkPlan.Steps; true or false, why
+    ns.Comms.PublishPlan(key, steps, stop)  the Raid Lead sends MarkPlan.Steps; true or false, why
     ns.Comms.Published(key)         { from, at, steps } or nil
-    ns.Comms.Versions()             { [name] = { version, at, isMe } }
+    ns.Comms.Versions()             { [name] = { version, at, isMe, helper } }; helper: they run
+                                    Marked For Death Helper, not this addon
+    ns.Comms.HelperHeard(guid)      CooldownWatch heard a helper: they are no voter for Raid Lead
     ns.Comms.Durability()           { [name] = { percent, broken, at, source } }
     ns.Comms.RequestDurability()    true, or false and why
-    ns.Comms.OwnDurability()        percent, broken; nil when nothing worn wears
     ns.Comms.Status()               { channel, why, users }
     ns.Comms.Listen(key, fn)        fn(kind) on "lead", "peers", "rules", "plan", "durability"
     ns.Comms.Unlisten(key)
@@ -48,22 +49,19 @@ Public, for other lanes:
 
 ns.Comms = ns.Comms or {}
 local Comms = ns.Comms
-local Lead, Rules, Seats = ns.Lead, ns.Rules, ns.Seats
+local Lead, Rules, Seats, Durability = ns.Lead, ns.Rules, ns.Seats, ns.Durability
 local Util = LibStub("LibICUtil-1.0")
 local JSON = LibStub("LibICJSON-1.0")
 local Comm = LibStub("LibICComm-1.0")
 
 Comms.PREFIX = "MarkedForDeath"     -- LibICComm prefix, 16 characters at most
--- LibDurability's prefix ("Durability", in the copy installed on this machine), then the
--- one the Anniversary addon used. Answers are read on both; requests go on the first.
-Comms.DURABILITY_PREFIXES = { "Durability", "LibDRBLT" }
-Comms.MAX_RULE_BYTES = 3500         -- bytes of compact JSON; about 14 frames, ~20 s of budget
+Comms.MAX_RULE_BYTES = 6500         -- bytes of compact JSON, some 90 rules; about 26 frames, ~40 s of budget
 Comms.MAX_STEPS = 8                 -- one step per raid icon
-Comms.REQUEST_QUIET = 10            -- seconds before asking for, or answering, the same rules again
+Comms.RULES_TTL = 90                -- seconds a full rule list may take to go out
+Comms.REQUEST_QUIET = 45            -- seconds before asking for, or answering, the same rules again; longer than one takes to send
 Comms.STATE_SETTLE = 2              -- seconds a burst of changes waits before one state message
 Comms.ROSTER_SETTLE = 1             -- seconds a burst of roster events waits before one read
 Comms.DURABILITY_QUIET = 10         -- seconds between our own durability requests
-Comms.DURABILITY_ANSWER_QUIET = 4   -- seconds between our answers, as LibDurability itself
 Comms.DURABILITY_WAIT = 3           -- seconds /mfd durability waits for answers
 Comms.MAX_TEXT = 48                 -- bytes in a name, a seat label or a version
 
@@ -232,9 +230,10 @@ end
 --[[
 key: an instance key; steps: MarkPlan.Steps output ({ icon, name, owner, seatLabel,
 borrowed, ... }). Returns the pl message ({ t, k, h, s }), or nil and why. Unit tokens and
-guids are this client's own and do not travel.
+guids are this client's own and do not travel. stop: MarkButtons.Stop().id, the fight these
+are for, or nil; versions before 0.9.0 pass over it.
 ]]
-function Comms.PackPlan(key, steps)
+function Comms.PackPlan(key, steps, stop)
     if not Comms.SharedKey(key) then return nil, "not an instance key that is shared" end
     if type(steps) ~= "table" then return nil, "no plan" end
     local s = {}
@@ -249,11 +248,11 @@ function Comms.PackPlan(key, steps)
     if #s > Comms.MAX_STEPS then return nil, "more steps than raid icons" end
     local text = JSON.Encode(s, { compact = true })
     if not text then return nil, "the plan could not be packed" end
-    return { t = "pl", k = key, h = Hash(key .. text), s = s }
+    return { t = "pl", k = key, h = Hash(key .. text .. (stop or "")), s = s, g = stop }
 end
 
 --[[
-A pl message. Returns { key, hash, steps } with steps in MarkPlan's shape ({ icon,
+A pl message. Returns { key, hash, steps, stop } with steps in MarkPlan's shape ({ icon,
 iconName, name, owner, seatLabel, borrowed }), or nil and why. One bad step refuses the
 plan: an assignment panel showing half a plan looks complete and is not.
 ]]
@@ -282,7 +281,7 @@ function Comms.CheckPlan(msg)
             seatLabel = row.l, borrowed = row.b == true or nil,
         }
     end
-    return { key = msg.k, hash = msg.h, steps = steps }
+    return { key = msg.k, hash = msg.h, steps = steps, stop = Comms.Text(msg.g) }
 end
 
 --------------------------------------------------------------------------------
@@ -324,33 +323,8 @@ function Comms.MaySend(kind, inCombat)
 end
 
 --------------------------------------------------------------------------------
--- Pure: durability and names
+-- Pure: names
 --------------------------------------------------------------------------------
-
--- LibDurability's answer, "<percent>,<broken>". Returns percent (0 to 100), broken; or nil.
-function Comms.ParseDurability(text)
-    if type(text) ~= "string" then return nil end
-    local percent, broken = text:match("^(%d+),(%d+)$")
-    percent, broken = tonumber(percent), tonumber(broken)
-    if not percent or not broken then return nil end
-    return math.min(percent, 100), broken
-end
-
--- rows: { { current, max }, ... } for each worn slot (nil rows skipped). Returns the
--- whole set's percent and how many items are broken, as LibDurability counts them; nil
--- when nothing worn has durability.
-function Comms.DurabilityOf(rows)
-    local cur, max, broken = 0, 0, 0
-    for _, row in pairs(rows or {}) do
-        local c, m = row[1], row[2]
-        if type(c) == "number" and type(m) == "number" and m > 0 then
-            cur, max = cur + c, max + m
-            if c == 0 then broken = broken + 1 end
-        end
-    end
-    if max == 0 then return nil end
-    return cur / max * 100, broken
-end
 
 --[[
 sender: the name CHAT_MSG_ADDON gave. members: a LibICGroup snapshot's members. Returns
@@ -367,7 +341,7 @@ end
 
 --[[
 The /mfd peers report. input:
-    users     { { name, version, isMe }, ... }
+    users     { { name, version, isMe, helper }, ... }
     version   this client's version
     status    { channel, why }
     counts    { [owner] = rules merged from them } (the player excluded)
@@ -394,7 +368,7 @@ function Comms.PeerLines(input)
         if u.version and input.version and Comm.Newer(u.version, input.version) then
             version = "|cff66ff66" .. version .. " (newer)|r"
         end
-        parts[#parts + 1] = tostring(u.name) .. (u.isMe and " (you)" or "") .. " " .. version
+        parts[#parts + 1] = tostring(u.name) .. (u.isMe and " (you)" or "") .. " " .. version .. (u.helper and " (helper)" or "")
     end
     lines[#lines + 1] = #users .. " running Marked For Death: " .. (#parts > 0 and table.concat(parts, ", ") or "none heard")
     local owners = Util.SortedKeys(input.counts or {})
@@ -478,14 +452,14 @@ local function NameOf(guid, from)
     return Comms.MatchSender(from, snapshot.members)
 end
 
-local function Send(msg)
+local function Send(msg, ttl)
     if not comm then return { action = "refuse", reason = "comms not started" } end
     if not Comms.MaySend(msg.t, InCombat()) then
         held[msg.t] = true
         ns.Events.On("PLAYER_REGEN_ENABLED", "comms", Comms.AfterCombat)
         return { action = "refuse", reason = "held until combat ends" }
     end
-    local result = comm:Send(msg)
+    local result = comm:Send(msg, nil, ttl)
     if result.action == "refuse" then
         status = { why = result.reason }
         ns.Debug("comms: " .. msg.t .. " not sent: " .. tostring(result.reason))
@@ -550,7 +524,7 @@ local function SendRules()
         Write("held", "rules not shared: " .. tostring(hash))
         return
     end
-    local result = Send({ t = "rd", k = myKey, h = hash, doc = doc })
+    local result = Send({ t = "rd", k = myKey, h = hash, doc = doc }, Comms.RULES_TTL)
     if result.action ~= "refuse" then answeredAt, answeredHash = Now(), hash end
 end
 
@@ -665,7 +639,7 @@ local function OnPlan(msg, from)
         ns.Debug("comms: a plan from " .. tostring(name) .. " ignored; the Raid Lead is " .. tostring(lead.name))
         return
     end
-    published[plan.key] = { from = name, at = Now(), hash = plan.hash, steps = plan.steps }
+    published[plan.key] = { from = name, at = Now(), hash = plan.hash, steps = plan.steps, stop = plan.stop }
     Notify("plan")
 end
 
@@ -673,36 +647,13 @@ end
 -- Durability
 --------------------------------------------------------------------------------
 
-local durabilityAskedAt, durabilityAnsweredAt = nil, {}
+local durabilityAskedAt
 local durabilityListening = false
-
-local function LibDurability()
-    if type(LibStub) ~= "table" or type(LibStub.GetLibrary) ~= "function" then return nil end
-    local ok, lib = pcall(LibStub.GetLibrary, LibStub, "LibDurability", true)
-    if ok and type(lib) == "table" and type(lib.RequestDurability) == "function" then return lib end
-    return nil
-end
-
-function Comms.OwnDurability()
-    if type(GetInventoryItemDurability) ~= "function" then return nil end
-    local rows = {}
-    for slot = 1, 18 do
-        local ok, current, max = pcall(GetInventoryItemDurability, slot)
-        if ok then rows[slot] = { Restrict.Readable(current), Restrict.Readable(max) } end
-    end
-    return Comms.DurabilityOf(rows)
-end
 
 local function Record(name, percent, broken, source)
     if not name then return end
     durability[name] = { percent = percent, broken = broken, at = Now(), source = source }
     Notify("durability")
-end
-
-local function RawSend(prefix, text, channel)
-    local api = type(C_ChatInfo) == "table" and C_ChatInfo.SendAddonMessage
-    if type(api) ~= "function" then return false end
-    return (pcall(api, prefix, text, channel))
 end
 
 local function GroupChannel()
@@ -712,24 +663,10 @@ end
 
 local function OnAddonMessage(_, prefix, text, channel, sender)
     prefix, text = Restrict.Readable(prefix), Restrict.Readable(text)
-    local isDurability = false
-    for _, p in ipairs(Comms.DURABILITY_PREFIXES) do
-        if prefix == p then isDurability = true end
-    end
-    if not isDurability or type(text) ~= "string" then return end
+    if not Durability.IsPrefix(prefix) or type(text) ~= "string" then return end
     channel, sender = Restrict.Readable(channel), Restrict.Readable(sender)
-    if text == "R" then
-        -- With LibDurability loaded it answers for us; answering too would double every row.
-        if LibDurability() or type(channel) ~= "string" then return end
-        local now = Now()
-        local last = durabilityAnsweredAt[channel]
-        if last and now - last < Comms.DURABILITY_ANSWER_QUIET then return end
-        durabilityAnsweredAt[channel] = now
-        local percent, broken = Comms.OwnDurability()
-        if percent then RawSend(prefix, format("%d,%d", math.floor(percent), broken), channel) end
-        return
-    end
-    local percent, broken = Comms.ParseDurability(text)
+    if Durability.Answer(prefix, text, channel) then return end
+    local percent, broken = Durability.Parse(text)
     if percent then Record(Comms.MatchSender(sender, snapshot.members), percent, broken, "lib") end
 end
 
@@ -738,9 +675,7 @@ local function ListenDurability(want)
     if want == durabilityListening then return end
     durabilityListening = want
     if want then
-        if type(C_ChatInfo) == "table" and type(C_ChatInfo.RegisterAddonMessagePrefix) == "function" then
-            for _, p in ipairs(Comms.DURABILITY_PREFIXES) do pcall(C_ChatInfo.RegisterAddonMessagePrefix, p) end
-        end
+        Durability.Register()
         ns.Events.On("CHAT_MSG_ADDON", "comms.durability", OnAddonMessage)
     else
         ns.Events.Off("CHAT_MSG_ADDON", "comms.durability")
@@ -748,7 +683,7 @@ local function ListenDurability(want)
 end
 
 function Comms.RequestDurability()
-    local percent, broken = Comms.OwnDurability()
+    local percent, broken = Durability.Own()
     if percent then Record(Comms.Me(), percent, broken, "me") end
     if snapshot.kind == "solo" then return false, "not in a group" end
     local now = Now()
@@ -758,12 +693,12 @@ function Comms.RequestDurability()
     local channel, why = GroupChannel()
     if not channel then return false, why end
     durabilityAskedAt = now
-    local lib = LibDurability()
+    local lib = Durability.Lib()
     if lib then
         local ok = pcall(lib.RequestDurability, lib, channel)
         if ok then return true end
     end
-    if not RawSend(Comms.DURABILITY_PREFIXES[1], "R", channel) then return false, "the client refused the request" end
+    if not Durability.Send(Durability.PREFIXES[1], "R", channel) then return false, "the client refused the request" end
     return true
 end
 
@@ -875,9 +810,9 @@ function Comms.RulesChanged()
     Notify("rules")
 end
 
-function Comms.PublishPlan(key, steps)
+function Comms.PublishPlan(key, steps, stop)
     if not lead.isMe then return false, "not the Raid Lead" end
-    local msg, why = Comms.PackPlan(key, steps)
+    local msg, why = Comms.PackPlan(key, steps, stop)
     if not msg then return false, why end
     published[key] = { from = lead.name, at = Now(), hash = msg.h, steps = (Comms.CheckPlan(msg) or {}).steps }
     if sentPlan[key] == msg.h then return false, "unchanged" end
@@ -902,7 +837,24 @@ function Comms.Versions()
             if name then out[name] = { version = Comms.Text(peer.version), at = peer.at } end
         end
     end
+    -- Helpers never enter `users`: one can't call deaths or hold rules, so it is never elected.
+    for guid, helper in pairs(ns.CooldownWatch and ns.CooldownWatch.Helpers() or {}) do
+        local name = snapshot.byGuid and snapshot.byGuid[guid] and NameOf(guid)
+        if name and not out[name] then out[name] = { version = Comms.Text(helper.version), at = helper.at, helper = true } end
+    end
     return out
+end
+
+-- Somebody who ran this addon earlier tonight and came back with the helper leaves the election.
+function Comms.HelperHeard(guid)
+    if users[guid] or (comm and comm:Peers()[guid]) then
+        local had = contributions[guid] ~= nil
+        users[guid], heard[guid], contributions[guid] = nil, nil, nil
+        if comm then comm:Peers()[guid] = nil end
+        if had then Notify("rules") end
+        Recompute()
+    end
+    Notify("peers")
 end
 
 function Comms.Durability()
@@ -967,7 +919,7 @@ end, "lead [name|clear]")
 
 ns.AddCommand("peers", "who runs Marked For Death here, their versions, and the Raid Lead", function()
     local list = {}
-    for name, v in pairs(Comms.Versions()) do list[#list + 1] = { name = name, version = v.version, isMe = v.isMe } end
+    for name, v in pairs(Comms.Versions()) do list[#list + 1] = { name = name, version = v.version, isMe = v.isMe, helper = v.helper } end
     local counts = {}
     for _, c in pairs(contributions) do
         if c.key == myKey and c.name and Count(c.set) > 0 then counts[c.name] = Count(c.set) end

@@ -59,9 +59,7 @@ function UIRoles.PlanChoices(db, here, names)
     local out = { { "default", "Default plan" } }
     local own = db and db.plans or {}
     local function IsRaid(key)
-        local id = tonumber(key:match("^i:(%d+)$"))
-        local entry = id and names and names[id]
-        return type(entry) == "table" and entry.kind == "raid"
+        return ns.Instances.IsRaid(ns.Instances.IdFromKey(key), names or {})
     end
     local function Add(key)
         if type(key) ~= "string" or seen[key] or not ns.Rules.IsInstanceKey(key) or ns.Rules.IsLegacy(key)

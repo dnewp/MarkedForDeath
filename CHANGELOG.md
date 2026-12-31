@@ -3,6 +3,30 @@
 Each release has a section headed `## <version>`. The release workflow posts that section
 as the changelog on CurseForge and on the GitHub release, and stops if it is missing.
 
+## 0.9.0
+
+**Raid cooldowns**
+
+- A movable window shows who has battle res, Soulstone, Ankh, Innervate and more, and when each is back. It opens by itself when you lead or assist a raid. Pick the spells in Settings, or type `/mfd cd`.
+- The game hides other players' casts in boss fights, so a time marked `~` is a guess. Raiders who also run Marked For Death share their real cooldowns.
+
+**Marking and rules**
+
+- The Rules tab knows the trash, adds and bosses of Hyjal Summit, Barrow Deeps and Onyxia's Lair. Type a name to find a mob, or press Find and add a whole fight or all the trash.
+- Rules are listed by boss fight and the trash before it. A boss heading adds its mobs in the order to kill them.
+- Marks start over at Skull for each fight. Mark pack marks one fight at a time and moves on when the boss dies. The arrows on the marking bar change it by hand.
+- Give a mob its own mark without a job: right-click its rule.
+- The instance list on the Rules tab and the bosses on the Deaths tab are raids only. Dungeon rules still work.
+- Five raid bosses were listed under names the game does not use. Your rules for them are fixed at login.
+
+**Healers and raid check**
+
+- New Healers tab: pick who heals tanks and who heals the raid, then post it with one press.
+- My raid check: a ready check in a raid shows what you are missing, enchants included. Any time: `/mfd me`.
+- Battle and guardian elixirs are gone, as in the game: a flask, or any two elixirs, is enough.
+
+Close the game completely and start it again after updating. A `/reload` is not enough for this version.
+
 ## 0.8.1
 
 - Raid loot history for everyone, not only the master looter: Loot tab, History. It never clears itself.

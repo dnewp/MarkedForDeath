@@ -2,7 +2,7 @@
 ## Title: ICKit
 ## Notes: Shared libraries for WoW Forever addons, added one layer at a time.
 ## Author: Dezedin
-## Version: 0.17.0
+## Version: 0.18.0
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## Group: ICKit
 ## SavedVariables: ICKitDB
