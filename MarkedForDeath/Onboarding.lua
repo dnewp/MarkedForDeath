@@ -117,6 +117,8 @@ OB.TOURS = {
           text = "A rule says what happens to one mob: kill it, sheep it, banish it. Rules are kept for each dungeon or raid, so pick the one you are planning." },
         { tab = "rules", spot = "findButton", title = "Rules: add mobs",
           text = "Find lists the mobs known in that instance, spelled the way the game spells them. Add them best first: the top kill rule gets Skull." },
+        { tab = "rules", spot = "loadButton", title = "Plan away from the game",
+          text = "Build the kill order and rosters on logsforever.com and share the link with your officers. Copy the text and paste it here with Load file." },
         { tab = "roles", spot = "seats", title = "Roles: icons to jobs",
           text = "Each icon is a seat with a job. Skull is Kill 1, Moon is Sheep 1. Pin a player to a seat, or leave it empty and the next player who can do it gets it." },
         { tab = "assign", spot = "bar", title = "Marking a pack",

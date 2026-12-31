@@ -23,7 +23,7 @@ This file calls no client API beyond what Stickies already uses on this client:
 CreateFrame, RegisterEvent, UnregisterEvent, SetScript and the slash command table.
 ]]
 
-local VERSION = "0.9.1"
+local VERSION = "0.9.2"
 
 local Test = LibStub("LibICTest-1.0")
 local Env = LibStub("LibICEnv-1.0")

@@ -12,6 +12,11 @@ Plain words for players: what they can do now and where, one line each.
 ns.WhatsNew = ns.WhatsNew or {}
 
 ns.WhatsNew.NOTES = {
+    { version = "0.9.2", lines = {
+        "The raid leader tutorial shows how to bring in a kill order or roster you made on logsforever.com.",
+        "Raid check and My raid check know every flask, elixir and food in Forever, in any language.",
+        "Raid check asks for three blessings at most, however many paladins came: Kings, Might and Wisdom are all Forever has.",
+    } },
     { version = "0.9.1", lines = {
         "The Deaths tab lists the bosses of Hyjal Summit and Barrow Deeps by name.",
     } },

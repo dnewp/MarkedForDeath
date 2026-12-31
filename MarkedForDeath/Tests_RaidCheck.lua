@@ -21,7 +21,7 @@ local FORT, INT, MARK, SPIRIT, SPROT = 1244, 1459, 21849, 14752, 976
 local KINGS, MIGHT = 25898, 19740
 local TITANS = 17626
 local MONGOOSE, SAGES, BRUTE = 17538, 17535, 17537
-local WELL_FED = 1248688
+local WELL_FED = 1248406   -- what every Stamina dish gives
 
 local function ColumnByKey(key)
     for _, c in ipairs(Model.Columns({})) do
@@ -44,7 +44,7 @@ local ALL = { INT = true, MARK = true, FORT = true, SPIRIT = true, SHADOW = true
 T.Case("Data_Auras: no id is claimed twice, and every entry names its source", function()
     local _, problems = Auras.Index()
     T.Eq(#problems, 0, "duplicates: " .. table.concat(problems, "; "))
-    local SOURCES = { eui = true, vuhdo = true, dbcache = true, probe = true, classic = true, client = true }
+    local SOURCES = { eui = true, vuhdo = true, client = true }
     for _, b in ipairs(Auras.BUFFS) do T.True(SOURCES[b.src], "buff " .. b.key .. " source") end
     for _, b in ipairs(Auras.BLESSINGS) do T.True(SOURCES[b.src], "blessing " .. b.key .. " source") end
     for id, c in pairs(Auras.CONSUMABLES) do
@@ -70,13 +70,73 @@ T.Case("Data_Auras: the Forever-only ids are present", function()
     T.Eq(ids[1291335].key, "MARK", "Mark of the Wild, Forever 1291335")
     T.Eq(ids[1310503].key, "MARK", "Mark of the Wild, Forever 1310503")
     T.Eq(ids[1213408].key, "Kings", "Kings, Forever 1213408")
-    T.Eq(ids[WELL_FED].what, "food", "Well Fed 1248688 (probe)")
-    T.Eq(ids[1245244].what, "elixir", "Minor Arcane Elixir 1245244 (probe)")
-    T.Eq(ids[1327736].what, "elixir", "Elixir of Endless Intellect (dbcache)")
+    T.Eq(ids[WELL_FED].what, "food", "Well Fed, Stamina")
+    T.Eq(ids[1245244].what, "elixir", "Minor Arcane Elixir")
+    T.Eq(ids[1327736].what, "elixir", "Elixir of Endless Intellect")
     T.Eq(ids[1328127].what, "ignored", "Endless Experience is not raid preparation")
     T.Eq(ids[FORT].key, "FORT", "Fortitude rank seen by the probe")
     T.Eq(ids[INT].key, "INT", "Arcane Intellect rank seen by the probe")
     T.Eq(ids[11371].what, "elixir", "Gift of Arthas is an elixir")
+end)
+
+-- Every flask, elixir and food buff in nine nights of Forever raid logs (December 2026).
+T.Case("Data_Auras: every flask, elixir and food seen in the raid logs is listed", function()
+    local SEEN = {
+        flask = {
+            17626, 17627, 17628, 17629, 1293740, 1293741, 1293742, 1293743,
+        },
+        elixir = {
+            673, 2367, 2374, 2378, 3164, 3166, 3219, 3220, 3222, 3223, 3593, 7844, 11328, 11334,
+            11348, 11349, 11371, 11390, 11396, 11405, 11474, 17038, 17535, 17537, 17538, 17539, 21920,
+            27652, 27653, 1245244, 1245249, 1250918, 1250920, 1250924, 1250926, 1250928, 1250931,
+            1250940, 1250941, 1250942, 1250944, 1250948, 1250971, 1250972, 1250974, 1250981, 1250984,
+            1250985, 1250986, 1250988, 1310077,
+        },
+        food = {
+            18141, 19710, 1248406, 1248420, 1248421, 1248422, 1249519, 1249520, 1249523, 1249926,
+            1249927,
+        },
+    }
+    for kind, list in pairs(SEEN) do
+        for _, id in ipairs(list) do T.Eq((Auras.Lookup()[id] or {}).what, kind, kind .. " " .. id) end
+    end
+end)
+
+T.Case("Data_Auras: nothing Forever does not have", function()
+    local ids = Auras.Lookup()
+    for _, id in ipairs({
+        1038, 25895, 19977, 25890, 26650,   -- Blessing of Salvation and of Light
+        17638,                              -- a recipe, not a buff
+        26276, 18192, 18194, 22730,         -- Greater Firepower and food no item gives any more
+        28520, 28518, 28490, 33257, 35272,  -- TBC flasks, elixir and food
+    }) do T.Eq(ids[id], nil, "id " .. id) end
+    T.Eq(#Auras.BLESSINGS, 3, "Kings, Might, Wisdom")
+end)
+
+T.Case("Data_Auras: a buff is called what the item is called", function()
+    local ids = Auras.Lookup()
+    T.Eq(ids[11405].name, "Elixir of Greater Strength", "its buff is Greater Strength")
+    T.Eq(ids[24363].name, "Mageblood Elixir", "its buff is Mana Regeneration")
+    T.Eq(ids[19710].name, "Clamlette Surprise", "the one dish that gives it")
+    T.Eq(ids[1249927].name, "Well Fed", "six teas give this one")
+    -- The client calls the Swiftness flask's buff Natural Accuracy too.
+    T.Eq(ids[1293743].name, "Flask of Natural Swiftness", "by its item")
+end)
+
+T.Case("Classify: a German client's elixirs and food count by id", function()
+    local s = Model.Classify({
+        { id = 11334, name = "Gro\195\159e Beweglichkeit" }, { id = 24363, name = "Manaregeneration" },
+        { id = 1249519, name = "Satt" },
+    })
+    T.Eq((Cell(s, "FLASK")), Model.OK, "two elixirs")
+    T.Eq((Cell(s, "FOOD", ALL)), Model.OK, "fed")
+    T.Eq(#Model.Unlisted({ s }), 0, "nothing by name")
+end)
+
+T.Case("Classify: Well Fed XP Boost and Noggenfogger are not food or an elixir", function()
+    local s = Model.Classify({ { id = 1243969, name = "Well Fed XP Boost", icon = 894556 }, { id = 16595, name = "Noggenfogger Elixir" } })
+    T.Eq(s.food, nil, "everybody wears the XP one all the time")
+    T.Eq(#s.elixirs, 0, "Noggenfogger is for fun")
 end)
 
 T.Case("Data_Auras: Buff finds a column by key", function()
@@ -120,7 +180,7 @@ T.Case("Classify: unlisted ids fall back by name, and are listed for the table",
         { id = 999001, name = "Flask of Something New" },
         { id = 999002, name = "Elixir of the New Thing" },
         { id = 999003, name = "Gift of Arthas" },
-        { id = 999004, name = "Hearty Meal", icon = Auras.FOOD_ICON },
+        { id = 999004, name = "Hearty Meal", icon = 133943 },
         { id = 999005, name = "Some Quest Buff" },
     })
     T.Eq(s.flask, "Flask of Something New", "flask by prefix")
@@ -152,7 +212,7 @@ T.Case("Flask rule: a flask, or two elixirs, meets it", function()
     local status, text = Cell(Model.Classify(Ids(MONGOOSE, SAGES)), "FLASK")
     T.Eq(status, Model.OK, "two elixirs")
     T.Eq(text, "2 elixirs", "says how many")
-    T.Eq((Cell(Model.Classify(Ids(MONGOOSE, 17539)), "FLASK")), Model.OK, "any two: both were battle elixirs in TBC")
+    T.Eq((Cell(Model.Classify(Ids(MONGOOSE, 17539)), "FLASK")), Model.OK, "any two")
     T.Eq((Cell(Model.Classify(Ids(1327736, 1327737)), "FLASK")), Model.OK, "two Endless elixirs")
 end)
 
@@ -199,6 +259,8 @@ T.Case("Providers: classes present, paladin count, and proof for a talent buff",
     local seen = Model.Providers(members, { a = Model.Classify(Ids(SPIRIT)) })
     T.Eq(seen.SPIRIT, true, "somebody wearing it proves it")
     T.Eq(Model.Providers(nil, nil).blessings, 0, "an empty group gives nothing")
+    local five = { { class = "PALADIN" }, { class = "PALADIN" }, { class = "PALADIN" }, { class = "PALADIN" }, { class = "PALADIN" } }
+    T.Eq(Model.Providers(five, {}).blessings, 3, "Forever has three blessings, however many paladins came")
 end)
 
 T.Case("Buff cell: nobody can cast it is not missing", function()
@@ -415,7 +477,7 @@ end
 T.Case("Icons: a met buff, flask and food carry the icon of the aura that met them", function()
     local s = Model.Classify(WithIcons(
         { INT, 135932, "Arcane Brilliance" }, { TITANS, 134842, "Flask of the Titans" },
-        { WELL_FED, 136000, "Well Fed" }, { KINGS, 135995, "Greater Blessing of Kings" },
+        { WELL_FED, 133943, "Well Fed" }, { KINGS, 135995, "Greater Blessing of Kings" },
         { MIGHT, "Interface\\Icons\\Spell_Holy_FistOfJustice", "Blessing of Might" }))
     local status, text, label, icons = Cell(s, "INT", ALL)
     T.Eq(status, Model.OK, "has Int")
@@ -425,7 +487,7 @@ T.Case("Icons: a met buff, flask and food carry the icon of the aura that met th
     T.Eq(icons[1].icon, 135932, "the aura's own icon, a fileID")
     T.Eq(icons[1].name, "Arcane Brilliance", "and its own name")
     T.Eq(select(4, Cell(s, "FLASK"))[1].icon, 134842, "the flask's icon")
-    T.Eq(select(4, Cell(s, "FOOD"))[1].icon, 136000, "the food's icon")
+    T.Eq(select(4, Cell(s, "FOOD"))[1].icon, 133943, "the food's icon")
     local bless = select(4, Cell(s, "BLESS", { blessings = 2 }))
     T.Eq(#bless, 2, "one icon per blessing")
     T.Eq(bless[1].name, "Greater Blessing of Kings", "in the text's order, Kings before Might")
@@ -505,11 +567,11 @@ end)
 -- Eating: sat down to eat, no food buff yet
 --------------------------------------------------------------------------------
 
-local EAT_TALBUK = 29073   -- "Food", the eating aura of most TBC buff food (build 71427)
+local EATING = 433   -- "Food", the aura of sitting down to eat
 
 T.Case("Eating: the eating aura is eating, not food and not missing", function()
-    T.Eq(Auras.Lookup()[EAT_TALBUK].what, "eating", "a listed eating id")
-    local s = Model.Classify(WithIcons({ FORT, 135987, "Power Word: Fortitude" }, { EAT_TALBUK, 134062, "Food" }))
+    T.Eq(Auras.Lookup()[EATING].what, "eating", "a listed eating id")
+    local s = Model.Classify(WithIcons({ FORT, 135987, "Power Word: Fortitude" }, { EATING, 134062, "Food" }))
     T.True(s.eating, "eating")
     T.Eq(s.food, nil, "eating is not a food buff")
     local status, text, label, icons = Cell(s, "FOOD", ALL)
@@ -525,13 +587,13 @@ T.Case("Eating: the eating aura is eating, not food and not missing", function()
 end)
 
 T.Case("Eating: Well Fed wins, a partial read still says eating", function()
-    local fed = Model.Classify(Ids(EAT_TALBUK, WELL_FED))
+    local fed = Model.Classify(Ids(EATING, WELL_FED))
     T.Eq((Cell(fed, "FOOD", ALL)), Model.OK, "eating with Well Fed already: has food")
-    local partial = Model.Classify({ { secret = true }, { id = EAT_TALBUK } })
+    local partial = Model.Classify({ { secret = true }, { id = EATING } })
     T.Eq((Cell(partial, "FOOD", ALL)), Model.EATING, "eating is seen, so it is not unknown")
     local unlisted = Model.Classify(WithIcons({ 999101, 134062, "Essen" }, { 999102, 1, "Food" }))
     T.True(unlisted.eating, "an unlisted id is eating by the fork and knife icon or the name")
-    local noIcon = Model.Classify(Ids(FORT, EAT_TALBUK))
+    local noIcon = Model.Classify(Ids(FORT, EATING))
     local status, _, _, icons = Cell(noIcon, "FOOD", ALL)
     T.Eq(status, Model.EATING, "eating with no icon from the client")
     T.Eq(icons, nil, "nothing to draw")
@@ -559,7 +621,7 @@ T.Case("Drinking: may be a buff tea until Well Fed is due, then it was water", f
     T.Eq((Cell(Drinker(Model.DRINK_WINDOW), "FOOD", ALL)), Model.MISSING, "past the window with no Well Fed: water")
     T.Eq((Cell(Drinker(nil), "FOOD", ALL)), Model.EATING, "no times from the client: the benefit of the doubt")
     T.Eq((Cell(Drinker(9, WELL_FED), "FOOD", ALL)), Model.OK, "Well Fed wins")
-    T.Eq(select(2, Cell(Drinker(20, EAT_TALBUK), "FOOD", ALL)), "eating", "eating as well: eating")
+    T.Eq(select(2, Cell(Drinker(20, EATING), "FOOD", ALL)), "eating", "eating as well: eating")
     local named = Model.Classify({ { id = 999103, name = "Drink", elapsed = 2 } })
     T.Eq((Cell(named, "FOOD", ALL)), Model.EATING, "an unlisted Drink counts by name")
     local wrapper = Model.Classify({ { id = 1249925, elapsed = 2 } })

@@ -3,6 +3,12 @@
 Each release has a section headed `## <version>`. The release workflow posts that section
 as the changelog on CurseForge and on the GitHub release, and stops if it is missing.
 
+## 0.9.2
+
+- Raid check and My raid check know every flask, elixir and food buff in WoW Forever, in any client language.
+- Raid check asks for three blessings at most, however many paladins came: Kings, Might and Wisdom are all Forever has.
+- The raid leader tutorial shows how to bring in a kill order or roster you made on logsforever.com.
+
 ## 0.9.1
 
 - The Deaths tab lists the bosses of Hyjal Summit and Barrow Deeps by name, not by a number.

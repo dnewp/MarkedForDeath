@@ -92,7 +92,7 @@ end
 local function Fallback(state, aura, data)
     local name, fb = aura.name, data.FALLBACK or {}
     if type(name) ~= "string" then name = nil end
-    if (data.FOOD_ICON and aura.icon == data.FOOD_ICON) or (name and (data.FOOD_NAMES or {})[name]) then
+    if (aura.icon and (data.FOOD_ICONS or {})[aura.icon]) or (name and (data.FOOD_NAMES or {})[name]) then
         if not state.food then state.icons.food = IconOf(aura, name or "food") end
         state.food = state.food or name or "food"
         AddUnlisted(state, name)
@@ -221,8 +221,8 @@ end
 --[[
 `members` are LibICGroup roster members ({ class, ... }), `states` the Classify results
 keyed by the same member's guid (or index). Returns { [buffKey] = true } for every buff
-somebody present can give, and `blessings`, the paladin count: one blessing each is what
-a member should carry. A `proven` buff (a talent, such as Divine Spirit) also needs
+somebody present can give, and `blessings`: one per paladin is what a member should carry,
+up to the number of blessings there are. A `proven` buff (a talent, such as Divine Spirit) also needs
 somebody seen wearing it, because a class alone does not prove anyone has the talent.
 ]]
 function Model.Providers(members, states, data)
@@ -248,6 +248,7 @@ function Model.Providers(members, states, data)
     for _, class in ipairs(data.BLESSING_CLASSES) do
         providers.blessings = providers.blessings + (classes[class] or 0)
     end
+    providers.blessings = math.min(providers.blessings, #(data.BLESSINGS or {}))
     return providers
 end
 

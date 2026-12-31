@@ -1087,7 +1087,9 @@ local function BuildTop(width)
     controls.legacy:SetPoint("LEFT", controls.picker, "RIGHT", 6, 0)
 
     local load = Button("Load file", 80, function() SetMode(mode == "load" and "list" or "load") end,
-        "Load file", "Paste a file someone shared. It is checked whole: one bad rule refuses it.")
+        "Load file", "Paste a kill order or roster made on logsforever.com, or a file someone shared.",
+        "It is checked whole: one bad rule refuses it.")
+    controls.loadButton = load
     load:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, -ROW1)
     local share = Button("Share", 70, function() SetMode(mode == "share" and "list" or "share") end,
         "Share", "Every rule you have, as a file to copy for someone else.")
