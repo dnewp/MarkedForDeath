@@ -314,7 +314,7 @@ local function Callout()
     end
     local snap = ScanOrSay()
     if not snap then return end
-    local lines = Model.Callout(snap.rows)
+    local lines = Model.Callout(snap.rows, snap.ctx.columns)
     if #lines == 0 then
         ns.Print("nothing to call out.")
         return
@@ -326,7 +326,7 @@ local function Callout()
         ns.Print("|cffff4444callout not sent:|r the chat path is not loaded.")
         return
     end
-    for i, line in ipairs(lines) do lines[i] = "[MFD] " .. line end
+    lines[1] = "[MFD] " .. lines[1]
     local ok, plan = pcall(say, lines, "callout")
     if not ok then
         ns.Printf("|cffff4444callout not sent:|r %s", tostring(plan))

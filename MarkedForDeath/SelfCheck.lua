@@ -85,6 +85,7 @@ end
 view = {
     state       RaidCheckModel.Classify of your auras
     members     the group's members (yourself alone when solo)
+    class       yours, nil when not known
     durability, broken      OwnRead.Durability
     enchants, enchantsUnknown   SelfCheck.Enchants
     minDurability, data     as RaidCheckModel.Status takes them
@@ -102,7 +103,8 @@ function SelfCheck.Rows(view)
 
     local have, missing, unknown, given = {}, {}, false, 0
     for _, buff in ipairs(data.BUFFS) do
-        local status, _, label = Model.Status(state, { key = buff.key, label = buff.label, kind = "buff" }, ctx)
+        local status, _, label = Model.Status(state, { key = buff.key, label = buff.label, kind = "buff" },
+            ctx, nil, view.class)
         if status == Model.OK then have[#have + 1] = buff.label end
         if status == Model.MISSING then missing[#missing + 1] = label end
         if status == Model.UNKNOWN then unknown = true end
@@ -120,7 +122,7 @@ function SelfCheck.Rows(view)
     end
 
     local function Judge(kind, label, none, words, what)
-        local status, text, fix = Model.Status(state, { key = kind, label = label, kind = kind }, ctx, extra)
+        local status, text, fix = Model.Status(state, { key = kind, label = label, kind = kind }, ctx, extra, view.class)
         if status == Model.MISSING then
             text = words and words(text) or "None"
         elseif status == Model.UNKNOWN then
@@ -131,8 +133,8 @@ function SelfCheck.Rows(view)
         rows[#rows + 1] = Row(kind:upper(), label, status, text, status == Model.MISSING and { fix } or nil, what)
     end
     Judge("blessing", "Blessings", "No paladin here", function(text)
-        return text == "-" and "None" or "Only " .. text .. " of " .. (ctx.providers.blessings or 0)
-    end, "One for each paladin in the group.")
+        return text == "-" and "None" or "Only " .. text .. " of " .. (Model.Blessings(state, ctx.providers, view.class, data))
+    end, "One for each paladin in the group, up to those your class has a use for.")
     Judge("flask", "Flask", nil, function(text) return text == "-" and "None" or text .. ", needs two" end,
         "A flask, or any two elixirs.")
     Judge("food", "Food", nil, nil, "Well Fed. It takes about ten seconds of eating.")

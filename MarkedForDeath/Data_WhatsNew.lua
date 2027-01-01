@@ -12,6 +12,11 @@ Plain words for players: what they can do now and where, one line each.
 ns.WhatsNew = ns.WhatsNew or {}
 
 ns.WhatsNew.NOTES = {
+    { version = "0.9.3", lines = {
+        "Callout on the Raid check is easier to read: each buff with how many have it, then who is missing it.",
+        "It names the blessing: Kings, Might or Wisdom, each on its own line, once a paladin has started on it.",
+        "Warriors and rogues are no longer asked for Intellect or Spirit, or for more blessings than they can use.",
+    } },
     { version = "0.9.2", lines = {
         "The raid leader tutorial shows how to bring in a kill order or roster you made on logsforever.com.",
         "Raid check and My raid check know every flask, elixir and food in Forever, in any language.",

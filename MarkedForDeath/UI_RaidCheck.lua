@@ -325,7 +325,7 @@ local function BuildGridInto(page)
         { key = "scan", text = "Scan", width = 60, kind = "accent", onClick = Scan,
           tip = "Read everyone's buffs now. Out of combat only." },
         { key = "callout", text = "Callout", width = 70, onClick = function() RC.Callout() end,
-          tip = "Say who is missing what in the announce channel, one line per fix (Raid Lead only). Grey cells are never named." },
+          tip = "Say who is missing what in the announce channel, one line per buff with how many have it (Raid Lead only). Grey cells are never named." },
         { text = "Missing", width = 70, onClick = function() RC.Missing() end,
           tip = "Print who is missing what, for you only." },
         { text = "Ready check", width = 90, onClick = function() RC.ReadyCheck() end,

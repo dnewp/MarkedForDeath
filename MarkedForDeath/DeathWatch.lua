@@ -80,6 +80,16 @@ local function Sender()
     return sender
 end
 
+-- Callouts have a sender of their own: one press may post a line per buff, more than the four
+-- in ten seconds the death lines are held to, and must not use those up either.
+local calloutSender = nil
+local function CalloutSender()
+    if not calloutSender then
+        calloutSender = Chat.New({ budget = { ["*"] = { ns.RaidCheckModel.CALLOUT_MAX_LINES, 10 } } })
+    end
+    return calloutSender
+end
+
 --------------------------------------------------------------------------------
 -- Roster and fight
 --------------------------------------------------------------------------------
@@ -255,8 +265,9 @@ function DeathWatch.SayLines(lines, kind)
         return plan
     end
     local channels = Announce.Channels(s.announce and s.announce.channel)
+    local out = kind == "callout" and CalloutSender() or Sender()
     for _, text in ipairs(plan.lines) do
-        local said = Sender():Say({ text = text, channels = channels, whenLocked = "refuse", pressed = true })
+        local said = out:Say({ text = text, channels = channels, whenLocked = "refuse", pressed = true })
         if said.action ~= "send" then
             plan.action, plan.reason = "refuse", said.reason
             Log("held", (kind or "prepull") .. " stopped: " .. tostring(said.reason))

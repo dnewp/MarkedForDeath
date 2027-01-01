@@ -44,19 +44,25 @@ One column each. `classes` are who can cast it: a buff nobody present can cast i
 missing. `required = false` shows the column and never calls anyone out. `proven = true`
 means a class is not enough to know the buff can be given (Divine Spirit is a talent, and
 on Forever there is no inspect of talents), so it is required only once somebody in the
-group is seen wearing it.
+group is seen wearing it. `wants` are the classes with a use for it, everybody when absent:
+Intellect on a warrior is nothing to call out. `say` is its name in a callout.
 ]]
+local MANA = { DRUID = true, HUNTER = true, MAGE = true, PALADIN = true, PRIEST = true, SHAMAN = true, WARLOCK = true }
+
 Auras.BUFFS = {
     { key = "INT", label = "Int", name = "Arcane Intellect", classes = { "MAGE" }, src = "eui",
+      say = "Intellect", wants = MANA,
       ids = { 1459, 1460, 1461, 10156, 10157, 13326, 16876, 364161, 23028 } },
     { key = "MARK", label = "Mark", name = "Mark of the Wild", classes = { "DRUID" }, src = "eui",
+      say = "Mark of the Wild",
       ids = { 1126, 5232, 5234, 5286, 5287, 6756, 8907, 8908, 9884, 9885, 16878, 24752,
               364163, 1291335, 1310503, 21849, 21850 } },
     { key = "FORT", label = "Fort", name = "Power Word: Fortitude", classes = { "PRIEST" }, src = "eui",
+      say = "Fortitude",
       ids = { 1243, 1244, 1245, 2791, 10937, 10938, 10939, 10940, 13864, 23947, 23948,
               21562, 21564, 450086 } },
     { key = "SPIRIT", label = "Spirit", name = "Divine Spirit", classes = { "PRIEST" }, src = "eui",
-      proven = true,
+      proven = true, say = "Spirit", wants = MANA,
       ids = { 14752, 14818, 14819, 16875, 27841, 27681 } },
     -- Shown, never required: on Anniversary it named about twenty people at every callout
     -- on fights where nobody needed it, and a line the raid learns to skip teaches it to
@@ -71,13 +77,15 @@ Auras.BUFFS = {
 --------------------------------------------------------------------------------
 
 -- Which blessings someone carries is shown, never judged: the count expected is one per
--- paladin present, up to the three there are. 1213408 is the client's other copy of Kings.
+-- paladin present, up to those the class has a use for. `wants` is who is asked about one:
+-- Might only for the classes that always fight with weapons, since a talent tree cannot be
+-- seen. 1213408 is the client's other copy of Kings.
 -- "Blessing of Light" is the name of one spell here, 26650, and it does nothing.
 Auras.BLESSING_CLASSES = { "PALADIN" }
 Auras.BLESSINGS = {
     { key = "Kings", src = "eui", ids = { 20217, 1213408, 25898 } },
-    { key = "Might", src = "eui", ids = { 19740, 19834, 19835, 19836, 19837, 19838, 25291, 25782, 25916 } },
-    { key = "Wisdom", src = "eui", ids = { 19742, 19850, 19852, 19853, 19854, 25290, 25894, 25918 } },
+    { key = "Might", src = "eui", wants = { HUNTER = true, ROGUE = true, WARRIOR = true }, ids = { 19740, 19834, 19835, 19836, 19837, 19838, 25291, 25782, 25916 } },
+    { key = "Wisdom", src = "eui", wants = MANA, ids = { 19742, 19850, 19852, 19853, 19854, 25290, 25894, 25918 } },
 }
 
 --------------------------------------------------------------------------------

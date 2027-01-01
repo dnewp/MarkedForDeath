@@ -3,6 +3,13 @@
 Each release has a section headed `## <version>`. The release workflow posts that section
 as the changelog on CurseForge and on the GitHub release, and stops if it is missing.
 
+## 0.9.3
+
+- Callout on the Raid check is easier to read: one line per buff with how many have it, then everyone who is missing it, like `Wisdom [12/15] missing: Ann Bee, Cid Dee`.
+- Blessings are named: Kings, Might and Wisdom each get a line of their own. With too few paladins for all of them it asks for no more than your paladins can give, and does not guess which.
+- Long name lists carry on in a second line instead of being cut off, and a callout can be up to eight lines.
+- Warriors and rogues are no longer asked for Intellect or Spirit, or for more blessings than they can use.
+
 ## 0.9.2
 
 - Raid check and My raid check know every flask, elixir and food buff in WoW Forever, in any client language.

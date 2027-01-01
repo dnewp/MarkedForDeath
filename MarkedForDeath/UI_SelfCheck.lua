@@ -70,7 +70,7 @@ local function Read()
     local enchants, unknown = SelfCheck.Enchants(OwnRead.Gear(), me.class)
     rows = SelfCheck.Rows({
         state = SelfCheck.State(OwnRead.Auras("player"), ns.Auras),
-        members = group.members, durability = durability, broken = broken,
+        members = group.members, class = me.class, durability = durability, broken = broken,
         enchants = enchants, enchantsUnknown = unknown,
         minDurability = ns.db.check.minDurability,
     })

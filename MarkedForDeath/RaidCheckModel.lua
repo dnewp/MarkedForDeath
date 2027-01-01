@@ -13,9 +13,10 @@ wrong people teaches a raid to ignore the callout.
     Model.Classify(auras, lookup, data)        one member's auras -> their state
     Model.Providers(members, states, data)     what the group can hand out
     Model.Columns(columns, data)               the grid's columns, in order
-    Model.Status(state, column, ctx, extra)    -> status, text, label, icons for one cell
+    Model.Status(state, column, ctx, extra, class) -> status, text, label, icons for one cell
+    Model.Blessings(state, providers, class, data) which blessings a member is short of
     Model.Rows(members, states, ctx)           the whole grid, sorted by name
-    Model.Callout(rows), Model.MissingLine(row) chat lines
+    Model.Callout(rows, columns), Model.MissingLine(row) chat lines
     Model.Durability(slots)                    percent and broken count
     Model.MayRead(facts)                       whether auras may be read now
     Model.ShouldAutoOpen(roster, settings)     open the grid on a ready check?
@@ -32,8 +33,9 @@ local Model = ns.RaidCheckModel
 Model.OK, Model.MISSING, Model.UNKNOWN, Model.OLD, Model.NONE = "ok", "missing", "unknown", "old", "none"
 Model.EATING = "eating"
 
-Model.CALLOUT_MAX_LINES = 4      -- lines per callout
-Model.CALLOUT_LINE_BYTES = 200   -- bytes per line, under the 255 chat cap
+Model.CALLOUT_MAX_LINES = 8      -- lines per callout; DeathWatch's callout sender allows as many
+Model.CALLOUT_LINE_BYTES = 230   -- bytes per line: 255 is the chat cap, less "[MFD] " and " (and 9 more)"
+Model.CALLOUT_EVERYONE = 5       -- members from which "everyone" replaces the names
 Model.DEFAULT_MIN_DURABILITY = 50  -- percent
 Model.DRINK_WINDOW = 12          -- seconds: a buff tea gives Well Fed at 10, plus slack for lag
 
@@ -229,7 +231,8 @@ function Model.Providers(members, states, data)
     data = data or ns.Auras
     local classes = {}
     for _, m in ipairs(members or {}) do
-        if m.class then classes[m.class] = (classes[m.class] or 0) + 1 end
+        -- Somebody offline can give nothing.
+        if m.class and m.online ~= false then classes[m.class] = (classes[m.class] or 0) + 1 end
     end
     local providers = { blessings = 0 }
     for _, buff in ipairs(data.BUFFS) do
@@ -249,7 +252,46 @@ function Model.Providers(members, states, data)
         providers.blessings = providers.blessings + (classes[class] or 0)
     end
     providers.blessings = math.min(providers.blessings, #(data.BLESSINGS or {}))
+    providers.blessingsSeen = {}
+    for _, s in pairs(states or {}) do
+        for key in pairs(s.blessings or {}) do providers.blessingsSeen[key] = true end
+    end
     return providers
+end
+
+-- Whether `class` has a use for a buff or blessing. One with no `wants` list is for everybody,
+-- and a class nobody told us wants everything.
+local function Wants(entry, class)
+    if not (entry and entry.wants) or not class then return true end
+    return entry.wants[class] == true
+end
+
+--[[
+The blessings a member is short of, and how many they should carry: one per paladin, no more
+than their class has a use for. Returns want, short: short is a list of blessing keys, with
+false standing for one nobody can name. Only a blessing seen on somebody is named, because the
+paladins choose which ones they give and the client does not say. With too few paladins for
+every blessing the member could use, which one they were meant to get is a guess, so none is
+named: short is one false.
+]]
+function Model.Blessings(state, providers, class, data)
+    data = data or ns.Auras
+    local seen = providers.blessingsSeen or {}
+    local useful = 0
+    for _, b in ipairs(data.BLESSINGS or {}) do
+        if Wants(b, class) then useful = useful + 1 end
+    end
+    local want = math.min(providers.blessings or 0, useful)
+    local open, short = want - Count(state.blessings), {}
+    if open <= 0 then return want, short end
+    for _, b in ipairs(data.BLESSINGS or {}) do
+        if seen[b.key] and not state.blessings[b.key] and Wants(b, class) then
+            short[#short + 1] = b.key
+        end
+    end
+    if #short > open then return want, { false } end
+    if #short < open then short[#short + 1] = false end
+    return want, short
 end
 
 --[[
@@ -321,7 +363,8 @@ end
 
 --[[
 One cell. `column` from Columns; `ctx` = { providers, data, minDurability, myVersion }
-and the row's `extra` = { durability, broken, version } (any may be nil).
+and the row's `extra` = { durability, broken, version } (any may be nil). `class` is the
+member's: a buff it has no use for is NONE, not missing.
 Returns status, text, label, icons: `label` is what a missing cell is called in chat
 ("Int", "Flask or elixirs"), nil unless the status is missing. A food cell of someone
 eating with no food buff yet is EATING, text "eating", its icon the eating aura's (or
@@ -331,7 +374,7 @@ DRINK_WINDOW has passed, then missing. `icons` only on a met
 order, or nil when the client gave no icon for one of them; the text stays as it was, for
 chat and for a grid that cannot draw icons.
 ]]
-function Model.Status(state, column, ctx, extra)
+function Model.Status(state, column, ctx, extra, class)
     ctx, extra = ctx or {}, extra or {}
     local providers, data = ctx.providers or {}, ctx.data or ns.Auras
     local kind = column.kind
@@ -362,13 +405,13 @@ function Model.Status(state, column, ctx, extra)
         if state.buffs[column.key] then return Model.OK, "+", nil, MetIcons(state, kind, column.key) end
         if not providers[column.key] then return Model.NONE, "-" end
         local buff = data.Buff and data.Buff(column.key)
-        if buff and buff.required == false then return Model.NONE, "-" end
+        if buff and (buff.required == false or not Wants(buff, class)) then return Model.NONE, "-" end
         if state.partial then return Model.UNKNOWN, "?" end
         return Model.MISSING, "-", column.label
     end
 
     if kind == "blessing" then
-        local have, want = Count(state.blessings), providers.blessings or 0
+        local have, want = Count(state.blessings), (Model.Blessings(state, providers, class, data))
         local text = have > 0 and table.concat(SortedKeys(state.blessings), " ") or "-"
         if want == 0 then
             if have > 0 then return Model.OK, text, nil, MetIcons(state, kind) end
@@ -405,12 +448,39 @@ function Model.Status(state, column, ctx, extra)
     return Model.UNKNOWN, "?"
 end
 
+-- Adds one missing cell to the row's list, with what the callout needs to group and word it.
+local function AddMissing(row, column, label, text, ctx)
+    local list = row.missing
+    if column.kind == "blessing" then
+        local _, short = Model.Blessings(row.state, ctx.providers or {}, row.class, ctx.data)
+        for _, key in ipairs(short) do
+            list[#list + 1] = { key = column.key, label = key or label, blessing = key or nil }
+        end
+        return
+    end
+    local entry = { key = column.key, label = label }
+    if column.kind == "buff" then
+        local buff = (ctx.data or ns.Auras).Buff(column.key)
+        entry.fix = buff and buff.say
+    elseif column.kind == "flask" then
+        entry.fix = "Flask or elixirs"
+        if label ~= entry.fix then entry.note = "1 elixir" end
+    elseif column.kind == "durability" then
+        entry.fix = "Repair"
+        entry.note = label:match("%((.-)%)") or text
+    end
+    list[#list + 1] = entry
+end
+
 --[[
 The whole grid. `members` are roster members ({ guid, name, display, class, online }),
 `states` and `extras` keyed by guid. `ctx` = { columns (from Columns), providers, data,
 minDurability, myVersion }. Returns rows sorted by name:
-    { member, name, class, cells = { [colKey] = { status, text, icons } }, missing = { { key, label } },
+    { member, name, class, cells = { [colKey] = { status, text, icons } }, missing = { ... },
       unknown = n (cells that could not be read) }
+A missing entry is { key, label, fix, note, blessing }: `label` for the member's own line,
+`fix` the callout line it belongs on when that differs, `note` what the callout adds after the
+name, `blessing` the blessing it names. A member short of two blessings has two entries.
 ]]
 function Model.Rows(members, states, extras, ctx)
     local rows = {}
@@ -422,10 +492,10 @@ function Model.Rows(members, states, extras, ctx)
             cells = {}, missing = {}, unknown = 0, state = state,
         }
         for _, column in ipairs(ctx.columns or {}) do
-            local status, text, label, icons = Model.Status(state, column, ctx, extra)
+            local status, text, label, icons = Model.Status(state, column, ctx, extra, m.class)
             row.cells[column.key] = { status = status, text = text, icons = icons }
             if status == Model.MISSING then
-                row.missing[#row.missing + 1] = { key = column.key, label = label or column.label }
+                AddMissing(row, column, label or column.label, text, ctx)
             elseif status == Model.UNKNOWN then
                 row.unknown = row.unknown + 1
             end
@@ -436,37 +506,92 @@ function Model.Rows(members, states, extras, ctx)
     return rows
 end
 
+-- The worn blessing's key, or the missing entry's own label: what a callout line is about.
+local function FixOf(m)
+    return m.fix or m.label
+end
+
+-- How many in the grid have what a fix is about. A blessing counts by its own name, every
+-- other fix by its column.
+local function HaveCount(rows, m)
+    local n = 0
+    for _, row in ipairs(rows) do
+        local has
+        if m.blessing then
+            has = row.state and row.state.blessings and row.state.blessings[m.blessing]
+        else
+            local cell = (row.cells or {})[m.key]
+            has = cell and cell.status == Model.OK
+        end
+        if has then n = n + 1 end
+    end
+    return n
+end
+
+-- title and names as chat lines: whole names only, the rest carried to a "(more)" line.
+local function WrapNames(title, short, names)
+    local lines, line = {}, title .. " missing: " .. names[1]
+    for i = 2, #names do
+        if #line + 2 + #names[i] > Model.CALLOUT_LINE_BYTES then
+            lines[#lines + 1] = line
+            line = short .. " (more): " .. names[i]
+        else
+            line = line .. ", " .. names[i]
+        end
+    end
+    lines[#lines + 1] = line
+    return lines
+end
+
 --[[
-Chat lines grouped by the fix, in the order the fixes first appear, names sorted:
-"Int: Ann Bee, Cid Dee". Grouped by fix because that is what makes it actionable: the
-mage reads the Int line. Unknown cells are never called out. At most CALLOUT_MAX_LINES
-lines, the last one saying how many fixes were left out; a long line is cut with "...".
+Chat lines grouped by the fix, names sorted: "Wisdom [21/35] missing: Ann Bee, Cid Dee".
+Grouped by fix because that is what makes it actionable: the mage reads the Intellect line.
+The count is who has it out of who should, among the members that could be read: unknown
+cells are in neither number and never named. `columns` (from Columns) gives the order; without it the
+fixes come as they first appear. When nobody in the whole grid has it, the line says
+"everyone". At most CALLOUT_MAX_LINES lines; a fix that does not fit is left out whole, and
+the last line says how many were.
 ]]
-function Model.Callout(rows)
+function Model.Callout(rows, columns)
+    rows = rows or {}
     local byFix, order = {}, {}
-    for _, row in ipairs(rows or {}) do
+    for _, row in ipairs(rows) do
         for _, m in ipairs(row.missing or {}) do
-            if not byFix[m.label] then
-                byFix[m.label] = {}
-                order[#order + 1] = m.label
+            local fix = FixOf(m)
+            if not byFix[fix] then
+                byFix[fix] = { m = m, fix = fix, names = {}, seen = #order + 1 }
+                order[#order + 1] = byFix[fix]
             end
-            table.insert(byFix[m.label], row.name)
+            table.insert(byFix[fix].names, row.name .. (m.note and (" (" .. m.note .. ")") or ""))
         end
     end
-    local lines = {}
-    for i, label in ipairs(order) do
-        if i > Model.CALLOUT_MAX_LINES then
-            lines[#lines] = lines[#lines] .. " (and " .. (#order - Model.CALLOUT_MAX_LINES) .. " more)"
-            break
+    local rank = {}
+    for i, column in ipairs(columns or {}) do rank[column.key] = i end
+    table.sort(order, function(a, b)
+        local ra, rb = rank[a.m.key] or 0, rank[b.m.key] or 0
+        if ra ~= rb then return ra < rb end
+        if columns and a.fix ~= b.fix then return a.fix < b.fix end
+        return a.seen < b.seen
+    end)
+
+    local lines, left = {}, 0
+    for _, entry in ipairs(order) do
+        table.sort(entry.names)
+        local have = HaveCount(rows, entry.m)
+        local title = string.format("%s [%d/%d]", entry.fix, have, have + #entry.names)
+        local more
+        if have == 0 and #entry.names == #rows and #rows >= Model.CALLOUT_EVERYONE then
+            more = { title .. " missing: everyone" }
+        else
+            more = WrapNames(title, entry.fix, entry.names)
         end
-        local names = byFix[label]
-        table.sort(names)
-        local line = label .. ": " .. table.concat(names, ", ")
-        if #line > Model.CALLOUT_LINE_BYTES then
-            line = line:sub(1, Model.CALLOUT_LINE_BYTES - 3) .. "..."
+        if left == 0 and #lines + #more <= Model.CALLOUT_MAX_LINES then
+            for _, line in ipairs(more) do lines[#lines + 1] = line end
+        else
+            left = left + 1
         end
-        lines[#lines + 1] = line
     end
+    if left > 0 and #lines > 0 then lines[#lines] = lines[#lines] .. " (and " .. left .. " more)" end
     return lines
 end
 

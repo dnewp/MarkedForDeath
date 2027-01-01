@@ -2,7 +2,7 @@
 ## Title: Marked For Death
 ## Notes: Raid crowd control and kill order the same every night: icons belong to seats, mob rules name a job. /mfd lists commands.
 ## Author: Dezedin
-## Version: 0.9.2
+## Version: 0.9.3
 ## IconTexture: Interface\TargetingFrame\UI-RaidTargetingIcon_8
 ## Group: ICKit
 ## SavedVariables: MarkedForDeathDB

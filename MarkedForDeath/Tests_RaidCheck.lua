@@ -362,26 +362,99 @@ T.Case("Rows: sorted by name, missing and unknown counted, unknown never called 
     T.True(rows[3].unknown > 0, "but unknown cells counted")
     local lines = Model.Callout(rows)
     T.Eq(#lines, 2, "two fixes")
-    T.Eq(lines[1], "Fort: Bob Cat", "grouped by fix")
-    T.Eq(lines[2], "Flask or elixirs: Bob Cat", "in the order they appear")
+    T.Eq(lines[1], "Fortitude [1/2] missing: Bob Cat", "the count leaves out Cid, who could not be read")
+    T.Eq(lines[2], "Flask or elixirs [1/2] missing: Bob Cat", "in the order they appear")
 end)
 
-T.Case("Callout: names sorted, capped at four lines, long lines cut", function()
+T.Case("Callout: names sorted, capped, long lists carried over whole", function()
+    local function Lacks(name, label) return { name = name, missing = { { key = label, label = label } } } end
     local rows = {}
-    for i, label in ipairs({ "A", "B", "C", "D", "E", "F" }) do
-        rows[#rows + 1] = { name = "P" .. i, missing = { { key = label, label = label } } }
+    for i, label in ipairs({ "A", "B", "C", "D", "E", "F", "G", "H", "I", "J" }) do
+        rows[#rows + 1] = Lacks("P" .. i, label)
     end
-    rows[#rows + 1] = { name = "Aaa", missing = { { key = "A", label = "A" } } }
+    rows[#rows + 1] = Lacks("Aaa", "A")
     local lines = Model.Callout(rows)
-    T.Eq(#lines, 4, "four lines")
-    T.Eq(lines[1], "A: Aaa, P1", "names sorted")
-    T.True(lines[4]:find("(and 2 more)", 1, true), "says what was left out")
-    local long = {}
-    for i = 1, 40 do long[#long + 1] = { name = "Name" .. i, missing = { { key = "X", label = "X" } } } end
-    local cut = Model.Callout(long)
-    T.Eq(#cut[1], Model.CALLOUT_LINE_BYTES, "cut to the byte cap")
-    T.True(cut[1]:sub(-3) == "...", "with an ellipsis")
+    T.Eq(#lines, Model.CALLOUT_MAX_LINES, "capped")
+    T.Eq(lines[1], "A [0/2] missing: Aaa, P1", "names sorted")
+    T.True(lines[#lines]:find("(and 2 more)", 1, true), "says what was left out")
+    local long = { { name = "Has it", cells = { X = { status = Model.OK } }, missing = {} } }
+    for i = 1, 40 do long[#long + 1] = Lacks("Longname" .. i .. " Surname", "X") end
+    local wrapped = Model.Callout(long)
+    local all = table.concat(wrapped, "; ")
+    T.Eq(wrapped[1]:sub(1, 17), "X [1/41] missing:", "the count comes first")
+    T.Eq(wrapped[2]:sub(1, 9), "X (more):", "carried to the next line")
+    for i = 1, 40 do T.True(all:find("Longname" .. i .. " Surname", 1, true), i .. " is named") end
+    for _, line in ipairs(wrapped) do
+        T.True(#("[MFD] " .. line .. " (and 9 more)") <= ns.Announce.MAX_BYTES, "fits in chat")
+    end
+    table.remove(long, 1)
+    T.Eq(Model.Callout(long)[1], "X [0/40] missing: everyone", "nobody has it")
     T.Eq(#Model.Callout({}), 0, "nothing missing, nothing said")
+end)
+
+T.Case("Callout: each blessing on its own line, for those with a use for it", function()
+    local WISDOM = 25918
+    local members = {
+        { guid = "p1", name = "Pal", class = "PALADIN" }, { guid = "p2", name = "Pol", class = "PALADIN" },
+        { guid = "m", name = "Mage", class = "MAGE" }, { guid = "w", name = "War", class = "WARRIOR" },
+        { guid = "r", name = "Rog", class = "ROGUE" }, { guid = "x", name = "Far", class = "MAGE" },
+    }
+    local states = {
+        p1 = Model.Classify(Ids(KINGS, WISDOM)), p2 = Model.Classify(Ids(KINGS, WISDOM)),
+        m = Model.Classify(Ids(KINGS)), w = Model.Classify(Ids(FORT)), r = Model.Classify(Ids(KINGS, WISDOM)),
+        x = Model.Classify(nil),
+    }
+    local ctx = { columns = { ColumnByKey("BLESS") }, data = Auras, providers = Model.Providers(members, states) }
+    local lines = Model.Callout(Model.Rows(members, states, nil, ctx), ctx.columns)
+    T.Eq(table.concat(lines, "; "),
+        "Blessing [3/4] missing: War; Kings [4/5] missing: War; Wisdom [3/4] missing: Mage",
+        "Might is on nobody yet, so the warrior's second is not named; Far could not be read")
+    states.r = Model.Classify(Ids(KINGS, MIGHT))
+    ctx.providers = Model.Providers(members, states)
+    lines = Model.Callout(Model.Rows(members, states, nil, ctx), ctx.columns)
+    T.Eq(table.concat(lines, "; "),
+        "Kings [4/5] missing: War; Might [1/2] missing: War; Wisdom [2/3] missing: Mage", "now it is")
+    local five = { blessings = 3, blessingsSeen = { Kings = true, Might = true, Wisdom = true } }
+    T.Eq((Cell(Model.Classify(Ids(KINGS, MIGHT)), "BLESS", five, nil, nil)), Model.MISSING, "class not known: all three")
+    T.Eq((Model.Status(Model.Classify(Ids(KINGS, MIGHT)), ColumnByKey("BLESS"), { providers = five }, nil, "WARRIOR")),
+        Model.OK, "a warrior has no use for Wisdom")
+end)
+
+T.Case("Callout: too few paladins for every blessing asks for no more, and does not guess", function()
+    local WISDOM = 25918
+    local members = { { guid = "p", name = "Pal", class = "PALADIN" }, { guid = "m", name = "Mage", class = "MAGE" },
+        { guid = "w", name = "War", class = "WARRIOR" }, { guid = "r", name = "Rog", class = "ROGUE" } }
+    local states = { p = Model.Classify(Ids(KINGS)), m = Model.Classify(Ids(WISDOM)), w = Model.Classify(Ids(MIGHT)),
+        r = Model.Classify(Ids(FORT)) }
+    local ctx = { columns = { ColumnByKey("BLESS") }, data = Auras }
+    local function Lines()
+        ctx.providers = Model.Providers(members, states)
+        return table.concat(Model.Callout(Model.Rows(members, states, nil, ctx), ctx.columns), "; ")
+    end
+    T.Eq(Lines(), "Blessing [3/4] missing: Rog", "one paladin, one blessing each: Kings or Might, not ours to say")
+    members[5] = { guid = "q", name = "Away", class = "PALADIN", online = false }
+    T.Eq(Lines(), "Blessing [3/4] missing: Rog", "a paladin who is offline gives nothing")
+    members[5].online = true
+    states.q = Model.Classify(Ids(KINGS, WISDOM))
+    T.Eq(Lines(), "Kings [2/5] missing: Mage, Rog, War; Might [1/2] missing: Rog; Wisdom [2/3] missing: Pal",
+        "two paladins are enough for both a class can use")
+    members[2].class, states.m = "HUNTER", Model.Classify(Ids(KINGS))
+    T.True(Lines():find("Blessing [1/2] missing: Mage", 1, true), "a hunter's second is Might or Wisdom: " .. Lines())
+    T.Eq(#Model.Callout(Model.Rows({ members[3] }, { w = Model.Classify(Ids(FORT)) }, nil,
+        { columns = ctx.columns, data = Auras, providers = { blessings = 0 } })), 0, "no paladin, nothing asked")
+end)
+
+T.Case("Callout: no Intellect for a rogue; one elixir and broken gear are notes", function()
+    local members = { { guid = "r", name = "Rog", class = "ROGUE" }, { guid = "m", name = "Mage", class = "MAGE" },
+        { guid = "d", name = "Dru", class = "DRUID" } }
+    local states = { r = Model.Classify(Ids(MONGOOSE)), m = Model.Classify(Ids(INT, TITANS)), d = Model.Classify(Ids(FORT)) }
+    local extras = { r = { durability = 90, broken = 2 }, m = { durability = 90 }, d = { durability = 20 } }
+    local ctx = { columns = Model.Columns({ food = false, version = false }), data = Auras, minDurability = 50,
+        providers = { INT = true, blessings = 0 } }
+    local rows = Model.Rows(members, states, extras, ctx)
+    T.Eq(table.concat(Model.Callout(rows, ctx.columns), "; "), "Intellect [1/2] missing: Dru; "
+        .. "Flask or elixirs [1/3] missing: Dru, Rog (1 elixir); Repair [1/3] missing: Dru (20%), Rog (2 broken)", "")
+    T.Eq(Model.MissingLine(rows[3]), "Second elixir, Repair (2 broken)", "their own line keeps its words")
 end)
 
 --------------------------------------------------------------------------------
